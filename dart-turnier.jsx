@@ -193,25 +193,29 @@ function findLiveGroupMatch(groupPhase){
 // ═══════════════════════════════════════════
 // STATS (computed from match data — undo-safe)
 // ═══════════════════════════════════════════
-function computeStats(bracket){
+function computeStats(bracket,groupPhase){
   if(!bracket)return[];
-  const agg=bracket.teams.map((name,i)=>({name,i,scoreSum:0,totalThrows:0,legs:0,matchesWon:0,ton80:0,ton40:0,ton:0,highest:0}));
-  for(const round of bracket.rounds){
-    for(const m of round.matches){
-      if(m.t1===null||m.t2===null)continue;
-      // Pro-Match-Stats kommen direkt aus der Engine (getStats) statt Rohdaten von Hand zu summieren —
-      // bust-inklusive, da die Engine gebustete Aufnahmen (score:0) im Turn-Log führt.
-      const[st1,st2]=getStats(m.game);
-      for(const[teamIdx,st] of[[m.t1,st1],[m.t2,st2]]){
-        const a=agg[teamIdx];
-        a.scoreSum+=st.average*st.totalThrows;
-        a.totalThrows+=st.totalThrows;
-        a.legs+=st.legs;
-        a.ton80+=st.ton80;a.ton40+=st.ton40;a.ton+=st.ton;
-        if(st.highest>a.highest)a.highest=st.highest;
-      }
-      if(m.winner!==null)agg[m.winner].matchesWon++;
+  const names=groupPhase?.teams??bracket.teams;
+  const agg=names.map((name,i)=>({name,i,scoreSum:0,totalThrows:0,legs:0,matchesWon:0,ton80:0,ton40:0,ton:0,highest:0}));
+  // shortcut: Zuordnung K.-o.-Team zu Gruppenteam über den Namen, gleichnamige Teams werden zusammengezählt
+  const koIdx=i=>names.indexOf(bracket.teams[i]);
+  const matches=[
+    ...(groupPhase?groupPhase.order:[]),
+    ...bracket.rounds.flatMap(r=>r.matches).filter(m=>m.t1!==null&&m.t2!==null)
+      .map(m=>({...m,t1:koIdx(m.t1),t2:koIdx(m.t2),winner:m.winner===null?null:koIdx(m.winner)})),
+  ];
+  for(const m of matches){
+    // Pro-Match-Stats kommen direkt aus der Engine (getStats) statt Rohdaten von Hand zu summieren.
+    const[st1,st2]=getStats(m.game);
+    for(const[teamIdx,st] of[[m.t1,st1],[m.t2,st2]]){
+      const a=agg[teamIdx];
+      a.scoreSum+=st.average*st.totalThrows;
+      a.totalThrows+=st.totalThrows;
+      a.legs+=st.legs;
+      a.ton80+=st.ton80;a.ton40+=st.ton40;a.ton+=st.ton;
+      if(st.highest>a.highest)a.highest=st.highest;
     }
+    if(m.winner!==null)agg[m.winner].matchesWon++;
   }
   return agg.map(a=>({...a,avg:(a.totalThrows?a.scoreSum/a.totalThrows:0).toFixed(1)})).sort((a,b)=>b.avg-a.avg);
 }
@@ -313,7 +317,7 @@ function LegDots({won,total,size}){
 // SCORING VIEW
 // ═══════════════════════════════════════════
 function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvControls}){
-  const[ap,setAp]=useState(match.game.legStarter+1);
+  const ap=match.game.currentPlayer+1; // aus dem Spielstand, sonst falsch nach Neuöffnen
   const[bustMsg,setBust]=useState(null);
   const[tab,setTab]=useState(5);
   const[npad,setNpad]=useState("");
@@ -334,7 +338,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
   const applyThrowResult=(res)=>{
     if(res.result.error){setBust("Unmöglich!");setTimeout(()=>setBust(null),1200);return;}
     const m=structuredClone(match);m.game=res.state;
-    if(res.result.type==="BUST"){setBust("BUST!");playSound("bust");broadcastEvent("bust",match.id);setTimeout(()=>setBust(null),1200);setAp(m.game.currentPlayer+1);onUpdate(m);return;}
+    if(res.result.type==="BUST"){setBust("BUST!");playSound("bust");broadcastEvent("bust",match.id);setTimeout(()=>setBust(null),1200);onUpdate(m);return;}
     const score=res.result.turn.score;
     if(score===180){playSound("180");broadcastEvent("180",match.id);}
     else if(score>=140){playSound("140");broadcastEvent("140",match.id);}
@@ -343,7 +347,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
       playSound("checkout");broadcastEvent("checkout",match.id);
       if(res.result.type==="MATCH_WON"){m.winner=m.game.winner===0?m.t1:m.t2;setTimeout(()=>{playSound("winner");broadcastEvent("winner",match.id);},600);onUpdate(m);return;}
     }
-    setAp(m.game.currentPlayer+1);onUpdate(m);
+    onUpdate(m);
   };
   const addScore=(score)=>applyThrowResult(throwTotal(match.game,score));
   const addDarts=(dartsArr)=>applyThrowResult(throwDarts(match.game,dartsArr.map(d=>({field:d.field,multiplier:d.multi}))));
@@ -394,13 +398,12 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
     const res=undoTurn(match.game);
     if(res.result.error)return;
     const m=structuredClone(match);m.game=res.state;
-    setAp(m.game.currentPlayer+1);
     if(lastTurn?.darts){setDarts(lastTurn.darts.map(d=>({field:d.field,multi:d.multiplier})));setTab(5);}
     else if(lastTurn&&!lastTurn.isBust){setNpad(String(lastTurn.score));setTab(4);}
     onUpdate(m);
   };
-  const undoLeg=()=>{const res=engineUndoLeg(match.game);if(res.result.error)return;const m=structuredClone(match);m.game=res.state;m.winner=null;setAp(m.game.currentPlayer+1);onUpdate(m);};
-  const selectStarter=(p)=>{const res=setStarter(match.game,p-1);const m=structuredClone(match);m.game=res.state;m.started=true;setAp(p);setShowStarter(false);onUpdate(m);};
+  const undoLeg=()=>{const res=engineUndoLeg(match.game);if(res.result.error)return;const m=structuredClone(match);m.game=res.state;m.winner=null;onUpdate(m);};
+  const selectStarter=(p)=>{const res=setStarter(match.game,p-1);const m=structuredClone(match);m.game=res.state;m.started=true;setShowStarter(false);onUpdate(m);};
   // Spiellänge (301/501) pro Match umschaltbar, solange noch kein Dart geworfen wurde —
   // baut match.game mit derselben Config neu auf, nur startScore geändert. Danach (nach
   // dem ersten Wurf) nicht mehr möglich, sonst würden laufende Reste keinen Sinn mehr ergeben.
@@ -631,8 +634,8 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
 // ═══════════════════════════════════════════
 // STATS VIEW
 // ═══════════════════════════════════════════
-function StatsView({bracket,onBack}){
-  const stats=useMemo(()=>computeStats(bracket),[bracket]);
+function StatsView({bracket,groupPhase,onBack}){
+  const stats=useMemo(()=>computeStats(bracket,groupPhase),[bracket,groupPhase]);
   const best=stats[0];
   return(
     <div style={{minHeight:"100vh",background:bg,color:textHi,fontFamily:F,padding:"16px 12px"}}>
@@ -1105,7 +1108,8 @@ export default function DartTurnier(){
   const openMatch=(id)=>{setActiveMatchId(id);setPhase("scoring");};
   const openTvOverview=()=>{
     const u=new URL(window.location.href);u.search='?tv=overview';u.hash='';
-    const w=window.open(u.toString(),'dart-tv-overview','noopener');
+    const w=window.open(u.toString(),'dart-tv-overview'); // nicht 'noopener': liefert immer null
+    if(w)w.opener=null;
     setTvBlocked(!w); // Browser hat das Popup unterdrückt — sichtbar melden statt stumm nichts zu tun
   };
   const back=()=>{setActiveMatchId(null);setPhase(bracket?"bracket":"groups");};
@@ -1127,8 +1131,16 @@ export default function DartTurnier(){
 
   if(phase==="loading")return<><GlobalStyles/><div style={{minHeight:"100vh",background:bg,color:textLow,fontFamily:F,display:"flex",alignItems:"center",justifyContent:"center"}}>Lade...</div></>;
 
+  // Browser-Zurück kann auf Ansichten zeigen, die nicht mehr zum Turnierstand passen:
+  // ohne Daten nur Setup, mit Daten nie Setup (würde überschreiben), nach K.-o.-Start nie Gruppen.
+  const overviewPhase=bracket?"bracket":"groups";
+  let view=phase;
+  if(!bracket&&!groupPhase)view="setup";
+  else if(view==="setup"||(bracket&&view==="groups")||(!bracket&&(view==="bracket"||view==="stats"))
+    ||((view==="scoring"||view==="tv")&&!findMatchAnywhere(bracket,groupPhase,activeMatchId)))view=overviewPhase;
+
   // ── SETUP ──
-  if(phase==="setup")return(
+  if(view==="setup")return(
     <div style={{minHeight:"100vh",background:bg,color:textHi,fontFamily:F,display:"flex",flexDirection:"column",alignItems:"center",padding:"24px 16px",position:"relative"}}>
       <GlobalStyles/>
       <button onClick={toggleTheme} aria-label={theme==="dark"?"Zu Hellmodus wechseln":"Zu Dunkelmodus wechseln"} style={{position:"absolute",top:16,right:16,background:surf2,border:`1px solid ${bdr}`,color:textMid,borderRadius:6,padding:"7px 10px",cursor:"pointer",fontSize:13}}>{theme==="dark"?"☀️":"🌙"}</button>
@@ -1196,23 +1208,22 @@ export default function DartTurnier(){
   );
 
   // ── TV-ÜBERSICHT (dauerhafter Zuschauer-Screen) ──
-  if(phase==="tv-overview"&&(bracket||groupPhase))return<TvAuto bracket={bracket} groupPhase={groupPhase} config={config} theme={theme} toggleTheme={toggleTheme}/>;
+  if(view==="tv-overview"&&(bracket||groupPhase))return<TvAuto bracket={bracket} groupPhase={groupPhase} config={config} theme={theme} toggleTheme={toggleTheme}/>;
 
   // ── SCORING / TV ──
-  if((phase==="scoring"||phase==="tv")&&(bracket||groupPhase)&&activeMatchId){
+  if((view==="scoring"||view==="tv")&&(bracket||groupPhase)&&activeMatchId){
     const result=findMatchAnywhere(bracket,groupPhase,activeMatchId);
-    if(!result)return null;
-    return<><GlobalStyles/><ScoringView match={result.match} teams={result.teams} roundName={result.round.name} isDoubleOut={result.round.isDoubleOut} onBack={back} onUpdate={handleUpdate} isTV={phase==="tv"}/></>;
+    return<><GlobalStyles/><ScoringView match={result.match} teams={result.teams} roundName={result.round.name} isDoubleOut={result.round.isDoubleOut} onBack={back} onUpdate={handleUpdate} isTV={view==="tv"}/></>;
   }
 
   // ── STATS ──
-  if(phase==="stats"&&bracket)return<><GlobalStyles/><StatsView bracket={bracket} onBack={()=>setPhase("bracket")}/></>;
+  if(view==="stats"&&bracket)return<><GlobalStyles/><StatsView bracket={bracket} groupPhase={groupPhase} onBack={()=>setPhase("bracket")}/></>;
 
   // ── SOUNDS ──
-  if(phase==="settings")return<><GlobalStyles/><SettingsView sounds={sounds} onSave={(s)=>{setSounds(s);customSounds=s;}} onBack={()=>setPhase("bracket")}/></>;
+  if(view==="settings")return<><GlobalStyles/><SettingsView sounds={sounds} onSave={(s)=>{setSounds(s);customSounds=s;}} onBack={()=>setPhase("bracket")}/></>;
 
   // ── GRUPPENPHASE ──
-  if(phase==="groups"&&groupPhase)return<>
+  if(view==="groups"&&groupPhase)return<>
     <GroupOverview groupPhase={groupPhase} config={config} onOpen={openMatch} onStartKo={startKoPhase} onTvOverview={openTvOverview} onShowHelp={()=>setShowHelp(true)} onReset={()=>setConfirmReset(true)} theme={theme} toggleTheme={toggleTheme} tvBlocked={tvBlocked} onDismissTvBlocked={()=>setTvBlocked(false)} saveError={saveError} onDismissSaveError={()=>setSaveError(false)}/>
     {showHelp&&<HelpModal onClose={()=>setShowHelp(false)}/>}
     {confirmReset&&<ResetConfirmModal onCancel={()=>setConfirmReset(false)} onConfirm={resetTournament}/>}

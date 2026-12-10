@@ -286,6 +286,23 @@ await check("lange-namen", async (page) => {
   assert.ok(await fits(), "Scoring scrollt horizontal");
 }, { width: 390, height: 844 });
 
+await check("browser-zurueck-laesst-turnier-stehen", async (page) => {
+  await start(page);
+  await page.goBack();
+  await page.waitForTimeout(200);
+  assert.equal(await page.getByText("Turnier starten").count(), 0, "Setup würde das Turnier überschreiben");
+});
+
+await check("browser-zurueck-nach-ko-start", async (page) => {
+  await start(page);
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click();
+  await winMatch(page);
+  await page.goBack(); await page.goBack(); await page.goBack(); await page.goBack();
+  await page.waitForTimeout(200);
+  assert.equal(await page.getByText("Weiter zur KO-Phase").count(), 0, "KO-Stand könnte überschrieben werden");
+});
+
 // ── Bekannte Fehler ──
 await check("leg-dots-gruppe", async (page, ctx) => {
   await start(page);
