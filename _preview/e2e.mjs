@@ -414,6 +414,56 @@ await check("eintragen-sichtbar", async (page) => {
   assert.deepEqual(hidden, []);
 }, { width: 390, height: 844 });
 
+await check("tv-passt", async (page, ctx) => {
+  const bad = [];
+  const screen = await ctx.newPage();
+  await screen.goto(URL_ + "?tv=overview");
+  const fits = async (name) => {
+    for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }]) {
+      await screen.setViewportSize(size);
+      await screen.waitForTimeout(500);
+      const d = await screen.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
+      if (d[0] > size.width || d[1] > size.height) bad.push(`${name}@${size.width}: ${d.join("x")}`);
+    }
+  };
+  await start(page, { names: (i) => `Die langen Pfeilewerfer ${i}` });
+  await screen.getByText("Gruppenphase").waitFor();
+  await fits("gruppen");
+  await openNext(page);
+  await ton80(page);
+  await screen.getByLabel("Rest: 121").waitFor();
+  await fits("match");
+  await shot(screen, "05b-tv-match-720");
+  await miss(page); await finish121(page); await winLeg(page, 2);
+  await screen.getByText(/gewinnt/).waitFor();
+  await fits("sieger");
+  assert.match(await body(screen), /2 : 0/, "Sieger-Einblendung zeigt den Legstand");
+  await shot(screen, "08-tv-sieger");
+  await page.getByRole("button", { name: "Zurück", exact: true }).click();
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click();
+  await screen.getByText("Halbfinale").first().waitFor({ timeout: 8000 });
+  await fits("bracket");
+  await shot(screen, "09-tv-bracket");
+  assert.deepEqual(bad, []);
+});
+
+await check("leerer-platz-nicht-als-sieger", async (page, ctx) => {
+  await start(page, { teams: 4 });
+  const screen = await tv(ctx);
+  await screen.getByText("Halbfinale").first().waitFor();
+  for (const p of [page, screen]) {
+    const green = await p.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--green)";
+      const g = getComputedStyle(probe).color;
+      probe.remove();
+      return [...document.querySelectorAll("span")].filter((e) => e.textContent === "—" && getComputedStyle(e).color === g).length;
+    });
+    assert.equal(green, 0);
+  }
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

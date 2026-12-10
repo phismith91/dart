@@ -467,7 +467,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
     const turnPlayer=match.game.currentPlayer+1;
     const sides=[{p:1,name:t1,rem:match.game.scores[0],s:match.game.legs[0],co:co1},{p:2,name:t2,rem:match.game.scores[1],s:match.game.legs[1],co:co2}];
     return(
-      <div style={{minHeight:"100vh",background:bg,color:textHi,fontFamily:F,display:"flex",flexDirection:"column",overflow:"hidden",position:"relative"}}>
+      <div style={{height:"100vh",background:bg,color:textHi,fontFamily:F,display:"flex",flexDirection:"column",overflow:"hidden",position:"relative"}}>
         {bustMsg&&<div style={{position:"fixed",inset:0,background:`oklch(14% 0.05 20)`,zIndex:100,display:"flex",alignItems:"center",justifyContent:"center",animation:"tv-bust 1.2s ease-out forwards",pointerEvents:"none"}}>
           <div style={{fontFamily:FD,fontSize:"20vw",fontWeight:700,color:colRed,letterSpacing:"-0.02em"}}>{bustMsg}</div>
         </div>}
@@ -476,6 +476,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
           <div className="label" style={{fontSize:"min(18px,1.8vw)",color:greenText,marginBottom:"3vh"}}>Sieger</div>
           <div style={{fontFamily:FD,fontSize:"min(120px,11vw)",fontWeight:700,color:textHi,lineHeight:0.92,letterSpacing:"-0.02em",textAlign:"center",padding:"0 6vw"}}>{teams[match.winner]}</div>
           <div style={{fontFamily:FD,fontSize:"min(48px,4.5vw)",fontWeight:700,color:green,marginTop:"3vh"}}>gewinnt</div>
+          <div className="score-num" style={{fontSize:"min(14vh,9vw)",fontWeight:700,color:textHi,marginTop:"4vh"}}>{match.game.legs[0]} : {match.game.legs[1]}</div>
         </div>}
 
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"12px 40px",borderBottom:`1px solid ${bdrSoft}`,flexShrink:0}}>
@@ -488,20 +489,25 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
           </div>
         </div>
 
-        <div style={{flex:1,display:"flex",position:"relative"}}>
-          <div style={{position:"absolute",top:0,bottom:0,left:"50%",width:1,background:bdrSoft,transform:"translateX(-50%)",pointerEvents:"none"}}/>
+        <div style={{flex:1,display:"flex",minHeight:0}}>
           {sides.map(({p,name,rem:r,s,co})=>{
             const active=turnPlayer===p;
+            const showCo=co&&r<=170&&r>1;
             return(
-              <div key={p} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"5vh 6vw",background:active?card:bg,borderTop:`4px solid ${active?green:bdrSoft}`,transition:"background 400ms ease,border-color 400ms ease",position:"relative"}}>
-                <div style={{marginBottom:"5vh"}}><LegDots won={s} total={match.game.config.legsToWin} size={24}/></div>
-                <div className="label" style={{fontSize:"min(28px,2.6vw)",fontWeight:600,color:active?textHi:textMid,marginBottom:"3vh",textAlign:"center",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</div>
-                <div className="score-num" aria-live="polite" aria-label={`Rest: ${r}`} style={{fontSize:"min(260px,24vw)",fontWeight:700,color:active?green:textHi,lineHeight:0.9,letterSpacing:"-0.02em"}}>{r}</div>
-                {active&&<div className="label" style={{marginTop:"4vh",fontSize:"min(16px,1.4vw)",color:green,}}><Icon name="play"/>Am Wurf</div>}
-                {co&&r<=170&&r>1&&<div style={{position:"absolute",bottom:0,left:0,right:0,padding:"16px 40px 24px",background:orangeDark,borderTop:`2px solid ${orange}`,textAlign:"center"}}>
-                  <div className="label" style={{fontSize:"min(12px,1.1vw)",color:orange,marginBottom:8}}>Checkout</div>
-                  <div style={{fontFamily:FD,fontSize:"min(44px,4vw)",fontWeight:700,color:textHi}}>{co}</div>
-                </div>}
+              <div key={p} style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",background:active?card:bg,borderTop:`8px solid ${active?green:bdrSoft}`,borderLeft:p===2?`1px solid ${bdrSoft}`:"none",transition:"background 400ms ease,border-color 400ms ease"}}>
+                <div style={{flex:1,minHeight:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:"2vh",padding:"0 4vw"}}>
+                  <div style={{fontFamily:FD,fontSize:"min(7vh,4vw)",fontWeight:700,color:active?textHi:textMid,textAlign:"center",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</div>
+                  <LegDots won={s} total={match.game.config.legsToWin} size={24}/>
+                  <div className="score-num" aria-live="polite" aria-label={`Rest: ${r}`} style={{fontSize:"min(40vh,25vw)",fontWeight:700,color:active?green:textHi,lineHeight:0.9}}>{r}</div>
+                  {/* Platz immer reserviert, damit beide Seiten auf gleicher Höhe stehen */}
+                  <div style={{visibility:active?"visible":"hidden",display:"flex",alignItems:"center",gap:12,fontSize:"min(3.5vh,2vw)",fontWeight:600,color:green}}><Icon name="play" size={24}/>Am Wurf</div>
+                </div>
+                <div style={{height:"20vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",background:showCo?orangeDark:"transparent",borderTop:`2px solid ${showCo?orange:"transparent"}`}}>
+                  {showCo&&<>
+                    <div style={{fontSize:"min(3vh,1.6vw)",fontWeight:600,color:orange}}>Checkout</div>
+                    <div style={{fontFamily:FD,fontSize:"min(10vh,5.5vw)",fontWeight:700,color:textHi,lineHeight:1.2}}>{co}</div>
+                  </>}
+                </div>
               </div>
             );
           })}
@@ -765,9 +771,9 @@ function MatchCard({match,teams,onOpen}){
   const freilos=done&&!ready;
   return<div>
     <button onClick={()=>onOpen(match.id)} disabled={!ready} style={{width:"100%",display:"block",textAlign:"left",background:done?greenDark:card,border:`1px solid ${done?greenBdr:bdr}`,borderRadius:10,padding:"12px 16px",minWidth:170,color:"inherit"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}><span style={{color:match.winner===match.t1?green:textMid,fontSize:13,fontWeight:match.winner===match.t1?700:400,fontFamily:F,maxWidth:110,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t1}</span><span style={{color:textLow,fontSize:14,fontFamily:F,fontWeight:700}}>{match.game.legs[0]}</span></div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}><span style={{color:done&&match.winner===match.t1?green:textMid,fontSize:13,fontWeight:done&&match.winner===match.t1?700:400,fontFamily:F,maxWidth:110,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t1}</span><span style={{color:textLow,fontSize:14,fontFamily:F,fontWeight:700}}>{match.game.legs[0]}</span></div>
       <div style={{height:1,background:bdr}}/>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:4}}><span style={{color:match.winner===match.t2?green:textMid,fontSize:13,fontWeight:match.winner===match.t2?700:400,fontFamily:F,maxWidth:110,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t2}</span><span style={{color:textLow,fontSize:14,fontFamily:F,fontWeight:700}}>{match.game.legs[1]}</span></div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:4}}><span style={{color:done&&match.winner===match.t2?green:textMid,fontSize:13,fontWeight:done&&match.winner===match.t2?700:400,fontFamily:F,maxWidth:110,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t2}</span><span style={{color:textLow,fontSize:14,fontFamily:F,fontWeight:700}}>{match.game.legs[1]}</span></div>
       {ready&&!done&&<div style={{textAlign:"center",marginTop:8,fontSize:11,color:green}}><span style={{display:"inline-flex",alignItems:"center",gap:4}}><Icon name="play" size={12}/>Spielen</span></div>}
       {freilos&&<div style={{textAlign:"center",marginTop:8,fontSize:11,color:textOff}}>Freilos — steigt kampflos auf</div>}
     </button>
@@ -892,18 +898,30 @@ function TvMatchCard({match,teams}){
     <div style={{background:done?greenDark:started?surf2:card,border:`1px solid ${done?greenBdr:started?green:bdr}`,borderRadius:10,padding:"12px 16px",position:"relative"}}>
       {started&&!done&&<div style={{position:"absolute",top:8,right:10,fontSize:11,color:green,display:"flex",alignItems:"center",gap:4}}><span style={{width:6,height:6,borderRadius:"50%",background:green,display:"inline-block"}}/>Live</div>}
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-        <span style={{color:match.winner===match.t1?green:textHi,fontSize:16,fontWeight:match.winner===match.t1?800:600,maxWidth:150,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t1}</span>
+        <span style={{color:done&&match.winner===match.t1?green:textHi,fontSize:16,fontWeight:done&&match.winner===match.t1?800:600,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t1}</span>
         <span className="score-num" style={{color:textHi,fontSize:started?22:16,fontWeight:700}}>{started&&!done?match.game.scores[0]:match.game.legs[0]}</span>
       </div>
       <div style={{height:1,background:bdr}}/>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
-        <span style={{color:match.winner===match.t2?green:textHi,fontSize:16,fontWeight:match.winner===match.t2?800:600,maxWidth:150,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t2}</span>
+        <span style={{color:done&&match.winner===match.t2?green:textHi,fontSize:16,fontWeight:done&&match.winner===match.t2?800:600,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t2}</span>
         <span className="score-num" style={{color:textHi,fontSize:started?22:16,fontWeight:700}}>{started&&!done?match.game.scores[1]:match.game.legs[1]}</span>
       </div>
       {started&&!done&&<div style={{textAlign:"center",marginTop:8,fontSize:11,color:textLow}}>Legs {match.game.legs[0]}:{match.game.legs[1]}</div>}
       {bye&&<div style={{textAlign:"center",marginTop:4,fontSize:11,color:textOff}}>Freilos</div>}
     </div>
   );
+}
+
+const TV_TEXT="clamp(14px,min(2.4vh,1.5vw),26px)";
+function TvMatchRow({match,teams}){
+  const done=match.winner!==null;
+  const live=!done&&(match.started||match.game.turns.length>0||match.game.legResults.length>0);
+  const name=(t,align)=><span style={{textAlign:align,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",color:match.winner===t?green:textHi,fontWeight:match.winner===t?700:400}}>{teams[t]}</span>;
+  return<div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 5em minmax(0,1fr)",gap:12,alignItems:"center",padding:"0.5vh 12px",background:done?greenDark:card,border:`1px solid ${live?green:"transparent"}`,borderRadius:8,fontSize:TV_TEXT}}>
+    {name(match.t1,"right")}
+    <span className="score-num" style={{textAlign:"center",fontWeight:700,color:done||live?textHi:textLow}}>{done||live?`${match.game.legs[0]} : ${match.game.legs[1]}`:"– : –"}</span>
+    {name(match.t2,"left")}
+  </div>;
 }
 
 function TvOverview({bracket}){
@@ -916,7 +934,7 @@ function TvOverview({bracket}){
   const totalCols=mainRounds.length+(thirdRound?1:0);
   const colWidth=`clamp(150px, ${Math.max(12,Math.floor(88/totalCols))}vw, 260px)`;
   return(
-    <div style={{minHeight:"100vh",background:bg,color:textHi,fontFamily:F,padding:"24px 32px",display:"flex",flexDirection:"column",gap:20,position:"relative"}}>
+    <div style={{minHeight:"100vh",boxSizing:"border-box",background:bg,color:textHi,fontFamily:F,padding:"24px 32px",display:"flex",flexDirection:"column",gap:20,position:"relative"}}>
       <GlobalStyles/>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:12}}>
         <h2 style={{fontFamily:FD,fontSize:28,fontWeight:700,margin:0}}>{bracket.config.name}</h2>
@@ -945,36 +963,25 @@ function TvOverview({bracket}){
 }
 
 function TvGroupOverview({groupPhase}){
-  const table1=groupStandings(groupPhase.group1,[0,1,2,3]);
-  const table2=groupStandings(groupPhase.group2,[4,5,6,7]);
-  const renderTable=(table,title)=>(
-    <div style={{flex:1,minWidth:280}}>
-      <div style={{textAlign:"center",paddingBottom:6,borderBottom:`2px solid ${bdrSoft}`,fontSize:16,fontWeight:700,color:green}}>{title}</div>
-      <div style={{display:"flex",flexDirection:"column",gap:2,marginTop:12}}>
-        {table.map((r,i)=><div key={r.team} style={{display:"flex",justifyContent:"space-between",padding:"8px 12px",background:i<2?greenDark:card,borderRadius:8}}>
-          <span style={{fontSize:15,fontWeight:i<2?700:500,color:i<2?greenText:textHi}}>{i+1}. {groupPhase.teams[r.team]}</span>
-          <span className="score-num" style={{fontSize:14,color:textLow}}>{r.won}S · {r.legDiff>0?"+":""}{r.legDiff}</span>
-        </div>)}
-      </div>
-    </div>
-  );
+  const groups=[
+    {title:"Gruppe 1",matches:groupPhase.group1,table:groupStandings(groupPhase.group1,[0,1,2,3])},
+    {title:"Gruppe 2",matches:groupPhase.group2,table:groupStandings(groupPhase.group2,[4,5,6,7])},
+  ];
   return(
-    <div style={{minHeight:"100vh",background:bg,color:textHi,fontFamily:F,padding:"24px 32px",display:"flex",flexDirection:"column",gap:20}}>
+    <div style={{minHeight:"100vh",boxSizing:"border-box",background:bg,color:textHi,fontFamily:F,padding:"24px 32px",display:"flex",flexDirection:"column",gap:"2vh"}}>
       <GlobalStyles/>
-      <h2 style={{fontFamily:FD,fontSize:28,fontWeight:700,margin:0}}>Gruppenphase</h2>
-      <div style={{display:"flex",gap:24,flexWrap:"wrap"}}>
-        {renderTable(table1,"Gruppe 1")}
-        {renderTable(table2,"Gruppe 2")}
-      </div>
-      <div style={{display:"flex",gap:24,flexWrap:"wrap"}}>
-        <div style={{flex:1,minWidth:300,display:"flex",flexDirection:"column",gap:16}}>
-          <div style={{fontSize:14,fontWeight:700,color:green}}>Gruppe 1</div>
-          {groupPhase.group1.map(m=><TvMatchCard key={m.id} match={m} teams={groupPhase.teams}/>)}
-        </div>
-        <div style={{flex:1,minWidth:300,display:"flex",flexDirection:"column",gap:16}}>
-          <div style={{fontSize:14,fontWeight:700,color:green}}>Gruppe 2</div>
-          {groupPhase.group2.map(m=><TvMatchCard key={m.id} match={m} teams={groupPhase.teams}/>)}
-        </div>
+      <h2 style={{fontFamily:FD,fontSize:28,fontWeight:700,margin:0,minHeight:44}}>Gruppenphase</h2>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:32}}>
+        {groups.map(g=><div key={g.title} style={{display:"flex",flexDirection:"column",gap:"0.5vh"}}>
+          <div style={{paddingBottom:4,borderBottom:`2px solid ${bdrSoft}`,fontSize:TV_TEXT,fontWeight:700,color:green}}>{g.title}</div>
+          {g.table.map((r,i)=><div key={r.team} style={{display:"flex",justifyContent:"space-between",gap:12,padding:"1vh 12px",background:i<2?greenDark:card,borderRadius:8,fontSize:TV_TEXT}}>
+            <span style={{fontWeight:i<2?700:400,color:i<2?greenText:textHi,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{i+1}. {groupPhase.teams[r.team]}</span>
+            <span className="score-num" style={{color:textLow,whiteSpace:"nowrap"}}>{r.won}S · {r.legDiff>0?"+":""}{r.legDiff}</span>
+          </div>)}
+          <div style={{display:"flex",flexDirection:"column",gap:"0.5vh",marginTop:"2vh"}}>
+            {g.matches.map(m=><TvMatchRow key={m.id} match={m} teams={groupPhase.teams}/>)}
+          </div>
+        </div>)}
       </div>
     </div>
   );
