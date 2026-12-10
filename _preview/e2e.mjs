@@ -346,10 +346,73 @@ await check("hilfe", async (page) => {
   await start(page);
   await btn(page, "Hilfe anzeigen").click();
   const text = await page.getByRole("dialog").innerText();
-  assert.match(text, /Wurf ↩/);
-  assert.match(text, /Leg ↩/);
+  assert.match(text, /Wurf — /);
+  assert.match(text, /Leg — /);
   assert.doesNotMatch(text, /↩L/);
 });
+
+// ── Optik ──
+// Besucht alle Ansichten und ruft `look(seite, name)` auf.
+async function tour(page, ctx, look) {
+  await look(page, "setup");
+  await start(page);
+  await look(page, "gruppen");
+  await btn(page, "Hilfe anzeigen").click(); await look(page, "hilfe"); await page.keyboard.press("Escape");
+  await btn(page, "Turnier zurücksetzen").click(); await look(page, "reset"); await page.keyboard.press("Escape");
+  const screen = await tv(ctx);
+  await screen.getByText("Gruppenphase").waitFor();
+  await look(screen, "tv-gruppen");
+  await btn(screen, "Regeln anzeigen").click(); await look(screen, "regeln"); await screen.keyboard.press("Escape");
+  await openMatches(page).first().click(); await look(page, "anwurf");
+  await page.locator("button").nth(2).click();
+  await ton80(page); await look(page, "scoring");
+  await screen.getByLabel("Rest: 121").waitFor(); await look(screen, "tv-match");
+  await page.getByRole("tab", { name: "Verlauf" }).click(); await look(page, "verlauf");
+  await page.getByRole("tab", { name: "Darts" }).click();
+  await miss(page); await finish121(page); await winLeg(page, 2);
+  await look(page, "sieger");
+  await screen.getByText(/gewinnt/).waitFor(); await look(screen, "tv-sieger");
+  await page.getByRole("button", { name: "Zurück", exact: true }).click();
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click(); await look(page, "bracket");
+  await btn(page, "Statistiken").click(); await look(page, "stats");
+  await page.goBack();
+  await btn(page, "Sounds konfigurieren").click(); await look(page, "sounds");
+}
+
+await check("kein-emoji", async (page, ctx) => {
+  const bad = [];
+  await tour(page, ctx, async (p, name) => {
+    const m = (await body(p)).match(/[\p{Extended_Pictographic}↩↺▶✓✕←]/gu);
+    if (m) bad.push(`${name}:${[...new Set(m)].join("")}`);
+  });
+  assert.deepEqual(bad, []);
+});
+
+await check("schrift-min", async (page, ctx) => {
+  const bad = [];
+  await tour(page, ctx, async (p, name) => {
+    const small = await p.evaluate(() =>
+      [...document.querySelectorAll("body *")].filter((e) =>
+        e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) &&
+        parseFloat(getComputedStyle(e).fontSize) < 11).map((e) => e.textContent.trim().slice(0, 12)));
+    if (small.length) bad.push(`${name}:${small.length}x ${small[0]}`);
+  });
+  assert.deepEqual(bad, []);
+});
+
+await check("eintragen-sichtbar", async (page) => {
+  await start(page);
+  await openNext(page);
+  // jeder Eingabe-Button muss ohne Scrollen sichtbar und nicht verdeckt sein
+  const hidden = await page.evaluate(() =>
+    [...document.querySelectorAll("#scoring-tabpanel button")].filter((b) => {
+      const r = b.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 4);
+      return r.bottom > innerHeight || !b.contains(hit);
+    }).map((b) => b.textContent));
+  assert.deepEqual(hidden, []);
+}, { width: 390, height: 844 });
 
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
