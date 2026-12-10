@@ -464,6 +464,54 @@ await check("leerer-platz-nicht-als-sieger", async (page, ctx) => {
   }
 });
 
+// ── Review-Funde ──
+const fitsWidth = (p) => p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+await check("bracket-passt-mobil", async (page) => {
+  await start(page, { teams: 4 });
+  assert.ok(await fitsWidth(page), "Bracket scrollt horizontal");
+}, { width: 390, height: 844 });
+
+await check("halbfinale-gesperrt-nach-finalstart", async (page) => {
+  await start(page, { teams: 4 });
+  await playAllOpen(page);
+  const before = (await saved(page)).bracket;
+  await page.locator("button", { hasText: before.teams[before.rounds[0].matches[0].t1] }).first().click();
+  const undo = btn(page, /Leg zurück/);
+  assert.ok(await undo.isDisabled(), "Leg zurück muss gesperrt sein");
+  assert.match(await body(page), /bereits gespielt/);
+});
+
+await check("tv-12-teams-passt", async (page, ctx) => {
+  await start(page, { teams: 12 });
+  const screen = await tv(ctx);
+  await screen.setViewportSize({ width: 1280, height: 720 });
+  await screen.getByText("Achtelfinale").waitFor();
+  const h = await screen.evaluate(() => document.documentElement.scrollHeight);
+  assert.ok(h <= 720, `Höhe ${h}`);
+});
+
+await check("tv-sieger-nicht-verdeckt", async (page, ctx) => {
+  await start(page, { teams: 4, names: (i) => `Pfeilewerfer ${i}` });
+  await playAllOpen(page);
+  const screen = await tv(ctx);
+  await screen.setViewportSize({ width: 1280, height: 720 });
+  const winner = screen.getByText(/ gewinnt$/);
+  await winner.waitFor();
+  const free = await winner.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return e.contains(document.elementFromPoint(r.right - 4, r.top + r.height / 2));
+  });
+  assert.ok(free, "Buttons verdecken den Sieger");
+});
+
+await check("stats-gleiche-namen", async (page) => {
+  await start(page, { teams: 4, names: () => "Zwilling" });
+  await playAllOpen(page);
+  await btn(page, "Statistiken").click();
+  assert.equal((await body(page)).match(/^Zwilling$/gm).length, 5, "4 Teamkarten + Bestes Team");
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

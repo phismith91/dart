@@ -156,6 +156,15 @@ function propagateBracket(b){
   }
 }
 
+// Leg-Rücknahme würde die Teams eines Folgespiels ändern — gesperrt, sobald dort geworfen wurde.
+function hasPlayedFollowUp(b,id){
+  const main=b.rounds.filter(r=>!r.matches[0]?.isThirdPlace);
+  const r=main.findIndex(x=>x.matches.some(m=>m.id===id));
+  if(r<0||r===main.length-1)return false;
+  const next=[main[r+1].matches[Math.floor(main[r].matches.findIndex(m=>m.id===id)/2)]];
+  if(r===main.length-2)next.push(...b.rounds.filter(x=>x.matches[0]?.isThirdPlace).flatMap(x=>x.matches));
+  return next.some(m=>m.game.turns.length>0||m.game.legResults.length>0);
+}
 function getMatch(b,id){for(const r of b.rounds){const m=r.matches.find(x=>x.id===id);if(m)return{match:m,round:r};}return null;}
 function setMatchIn(b,match){for(const r of b.rounds){const i=r.matches.findIndex(x=>x.id===match.id);if(i!==-1){r.matches[i]=match;return;}}}
 function getChampion(b){const mainRounds=b.rounds.filter(r=>!r.matches[0]?.isThirdPlace);const fin=mainRounds[mainRounds.length-1];return fin?.matches[0]?.winner!==null?b.teams[fin.matches[0].winner]:null;}
@@ -198,7 +207,7 @@ function computeStats(bracket,groupPhase){
   const names=groupPhase?.teams??bracket.teams;
   const agg=names.map((name,i)=>({name,i,scoreSum:0,totalThrows:0,legs:0,matchesWon:0,ton80:0,ton40:0,ton:0,highest:0}));
   // shortcut: Zuordnung K.-o.-Team zu Gruppenteam über den Namen, gleichnamige Teams werden zusammengezählt
-  const koIdx=i=>names.indexOf(bracket.teams[i]);
+  const koIdx=groupPhase?i=>names.indexOf(bracket.teams[i]):i=>i;
   const matches=[
     ...(groupPhase?groupPhase.order:[]),
     ...bracket.rounds.flatMap(r=>r.matches).filter(m=>m.t1!==null&&m.t2!==null)
@@ -331,7 +340,7 @@ function LegDots({won,total,size}){
 // ═══════════════════════════════════════════
 // SCORING VIEW
 // ═══════════════════════════════════════════
-function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvControls}){
+function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvControls,locked}){
   const ap=match.game.currentPlayer+1; // aus dem Spielstand, sonst falsch nach Neuöffnen
   const[bustMsg,setBust]=useState(null);
   const[tab,setTab]=useState(5);
@@ -537,8 +546,9 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
       <div className="score-num" style={{fontSize:14,color:textLow,marginTop:2}}>{match.game.legs[0]} : {match.game.legs[1]}</div>
       <div style={{display:"flex",gap:12,marginTop:16}}>
         <button className="btn btn-primary" onClick={onBack}>Zurück</button>
-        <button className="btn btn-danger" onClick={undoLeg}><Icon name="undo"/>Leg zurück</button>
+        <button className="btn btn-danger" onClick={undoLeg} disabled={locked}><Icon name="undo"/>Leg zurück</button>
       </div>
+      {locked&&<div style={{fontSize:13,color:textLow,textAlign:"center"}}>Folgespiel bereits gespielt — erst dort die Legs zurücknehmen.</div>}
     </div>
   );
 
@@ -887,7 +897,7 @@ function RulesModal({config,hasGroups,onClose}){
 // ═══════════════════════════════════════════
 // TV-ÜBERSICHT (dauerhafter Zuschauer-Screen, alle Matches auf einen Blick)
 // ═══════════════════════════════════════════
-function TvMatchCard({match,teams}){
+function TvMatchCard({match,teams,compact}){
   const t1=match.t1!==null?teams[match.t1]:"—";
   const t2=match.t2!==null?teams[match.t2]:"—";
   const done=match.winner!==null;
@@ -895,19 +905,19 @@ function TvMatchCard({match,teams}){
   const started=ready&&(match.started||match.game.turns.length>0||match.game.legResults.length>0);
   const bye=!ready&&done;
   return(
-    <div style={{background:done?greenDark:started?surf2:card,border:`1px solid ${done?greenBdr:started?green:bdr}`,borderRadius:10,padding:"12px 16px",position:"relative"}}>
+    <div style={{background:done?greenDark:started?surf2:card,border:`1px solid ${done?greenBdr:started?green:bdr}`,borderRadius:8,padding:compact?"0 12px":"12px 16px",position:"relative"}}>
       {started&&!done&&<div style={{position:"absolute",top:8,right:10,fontSize:11,color:green,display:"flex",alignItems:"center",gap:4}}><span style={{width:6,height:6,borderRadius:"50%",background:green,display:"inline-block"}}/>Live</div>}
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:compact?0:8}}>
         <span style={{color:done&&match.winner===match.t1?green:textHi,fontSize:16,fontWeight:done&&match.winner===match.t1?800:600,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t1}</span>
         <span className="score-num" style={{color:textHi,fontSize:started?22:16,fontWeight:700}}>{started&&!done?match.game.scores[0]:match.game.legs[0]}</span>
       </div>
       <div style={{height:1,background:bdr}}/>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:compact?0:8}}>
         <span style={{color:done&&match.winner===match.t2?green:textHi,fontSize:16,fontWeight:done&&match.winner===match.t2?800:600,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t2}</span>
         <span className="score-num" style={{color:textHi,fontSize:started?22:16,fontWeight:700}}>{started&&!done?match.game.scores[1]:match.game.legs[1]}</span>
       </div>
       {started&&!done&&<div style={{textAlign:"center",marginTop:8,fontSize:11,color:textLow}}>Legs {match.game.legs[0]}:{match.game.legs[1]}</div>}
-      {bye&&<div style={{textAlign:"center",marginTop:4,fontSize:11,color:textOff}}>Freilos</div>}
+      {bye&&!compact&&<div style={{textAlign:"center",marginTop:4,fontSize:11,color:textOff}}>Freilos</div>}
     </div>
   );
 }
@@ -936,7 +946,7 @@ function TvOverview({bracket}){
   return(
     <div style={{minHeight:"100vh",boxSizing:"border-box",background:bg,color:textHi,fontFamily:F,padding:"24px 32px",display:"flex",flexDirection:"column",gap:20,position:"relative"}}>
       <GlobalStyles/>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:12}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:12,paddingRight:220}}>
         <h2 style={{fontFamily:FD,fontSize:28,fontWeight:700,margin:0}}>{bracket.config.name}</h2>
         {champion?
           <div style={{fontFamily:FD,fontSize:22,fontWeight:700,color:green,display:"flex",alignItems:"center",gap:8}}><Icon name="trophy" size={24}/>{champion} gewinnt</div>
@@ -946,8 +956,8 @@ function TvOverview({bracket}){
         {mainRounds.map((round,rIdx)=>(
           <div key={rIdx} style={{display:"flex",flexDirection:"column",gap:16,flex:"1 1 0",minWidth:colWidth}}>
             <div style={{textAlign:"center",paddingBottom:6,borderBottom:`2px solid ${bdrSoft}`,fontSize:16,fontWeight:700,color:round.isDoubleOut?orange:green}}>{round.name}</div>
-            <div style={{display:"flex",flexDirection:"column",gap:16,justifyContent:"space-around",flex:1}}>
-              {round.matches.map(m=><TvMatchCard key={m.id} match={m} teams={bracket.teams}/>)}
+            <div style={{display:"flex",flexDirection:"column",gap:round.matches.length>4?8:16,justifyContent:"space-around",flex:1}}>
+              {round.matches.map(m=><TvMatchCard key={m.id} match={m} teams={bracket.teams} compact={round.matches.length>4}/>)}
             </div>
           </div>
         ))}
@@ -1231,7 +1241,7 @@ export default function DartTurnier(){
   // ── SCORING / TV ──
   if((view==="scoring"||view==="tv")&&(bracket||groupPhase)&&activeMatchId){
     const result=findMatchAnywhere(bracket,groupPhase,activeMatchId);
-    return<><GlobalStyles/><ScoringView match={result.match} teams={result.teams} roundName={result.round.name} isDoubleOut={result.round.isDoubleOut} onBack={back} onUpdate={handleUpdate} isTV={view==="tv"}/></>;
+    return<><GlobalStyles/><ScoringView match={result.match} teams={result.teams} roundName={result.round.name} isDoubleOut={result.round.isDoubleOut} onBack={back} onUpdate={handleUpdate} isTV={view==="tv"} locked={!!bracket&&hasPlayedFollowUp(bracket,activeMatchId)}/></>;
   }
 
   // ── STATS ──
@@ -1262,7 +1272,7 @@ export default function DartTurnier(){
           <h2 style={{fontFamily:FD,fontSize:18,fontWeight:700,color:textHi,letterSpacing:"-0.01em",margin:0}}>{bracket.config.name}</h2>
           {bracket.config.date&&<div style={{fontSize:11,color:textLow,marginTop:2}}>{bracket.config.date}</div>}
         </div>
-        <div style={{display:"flex",gap:8}}>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
           <button className="btn" onClick={openTvOverview} aria-label="TV-Übersicht öffnen"><Icon name="tv"/>TV-Übersicht</button>
           <button className="btn" onClick={()=>setPhase("stats")} aria-label="Statistiken">Stats</button>
           <button className="btn" onClick={()=>setPhase("settings")} aria-label="Sounds konfigurieren">Sounds</button>
