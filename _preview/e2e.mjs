@@ -2,7 +2,7 @@
 // ONLY=name1,name2 führt nur diese Checks aus.
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 
 const URL_ = new URL("./dist/index.html", import.meta.url).href;
 const SHOTS = process.env.SHOTS;
@@ -285,6 +285,54 @@ await check("lange-namen", async (page) => {
   await openNext(page);
   assert.ok(await fits(), "Scoring scrollt horizontal");
 }, { width: 390, height: 844 });
+
+// ── Bekannte Fehler ──
+await check("leg-dots-gruppe", async (page, ctx) => {
+  await start(page);
+  const screen = await tv(ctx);
+  await openNext(page);
+  await ton80(page);
+  assert.equal(await page.getByTestId("leg-dot").count(), 4);
+  await screen.getByLabel("Rest: 121").waitFor();
+  assert.equal(await screen.getByTestId("leg-dot").count(), 4);
+});
+
+await check("leg-dots-finale", async (page, ctx) => {
+  await start(page); // Best of 5 gibt es nur nach der Gruppenphase
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click();
+  await winMatch(page); await winMatch(page); // beide Halbfinals
+  const screen = await tv(ctx);
+  await openNext(page); // erstes offenes Spiel = Finale
+  await ton80(page);
+  assert.equal(await page.getByTestId("leg-dot").count(), 6);
+  await screen.getByLabel("Rest: 121").waitFor();
+  assert.equal(await screen.getByTestId("leg-dot").count(), 6);
+});
+
+// Quelltext-Check: die Übersicht springt bei laufendem Spiel sofort ins Match, die Karte ist so nie sichtbar.
+await check("keine-saetze", async () => {
+  assert.doesNotMatch(readFileSync(new URL("../dart-turnier.jsx", import.meta.url), "utf8"), />Sätze /);
+});
+
+await check("regeln-gruppen", async (page, ctx) => {
+  await start(page);
+  const screen = await tv(ctx);
+  await btn(screen, "Regeln anzeigen").click();
+  const text = await screen.getByRole("dialog").innerText();
+  assert.match(text, /Gruppenphase/);
+  assert.match(text, /Halbfinale/);
+  assert.doesNotMatch(text, /einmal verloren bedeutet raus/);
+});
+
+await check("hilfe", async (page) => {
+  await start(page);
+  await btn(page, "Hilfe anzeigen").click();
+  const text = await page.getByRole("dialog").innerText();
+  assert.match(text, /Wurf ↩/);
+  assert.match(text, /Leg ↩/);
+  assert.doesNotMatch(text, /↩L/);
+});
 
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);

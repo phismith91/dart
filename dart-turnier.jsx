@@ -302,6 +302,13 @@ const GLOBAL_STYLES_CSS=`
     @keyframes tv-winner{from{opacity:0;transform:scale(0.95)}to{opacity:1;transform:scale(1)}}
 `;
 
+// Ein Marker je zum Matchgewinn nötigem Leg (Finale: 3, sonst 2).
+function LegDots({won,total,size}){
+  return<div role="img" aria-label={`${won} von ${total} Legs`} style={{display:"flex",gap:size>16?16:2}}>
+    {Array.from({length:total},(_,i)=><div key={i} data-testid="leg-dot" style={{width:size,height:size,borderRadius:"50%",background:i<won?green:bdr,border:`${size>16?3:1}px solid ${i<won?green:textOff}`,boxSizing:"content-box"}}/>)}
+  </div>;
+}
+
 // ═══════════════════════════════════════════
 // SCORING VIEW
 // ═══════════════════════════════════════════
@@ -469,9 +476,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
             const active=turnPlayer===p;
             return(
               <div key={p} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"5vh 6vw",background:active?card:bg,borderTop:`4px solid ${active?green:bdrSoft}`,transition:"background 400ms ease,border-color 400ms ease",position:"relative"}}>
-                <div style={{display:"flex",gap:16,marginBottom:"5vh"}}>
-                  {[0,1].map(i=><div key={i} style={{width:30,height:30,borderRadius:"50%",background:i<s?green:bdr,border:`3px solid ${i<s?green:textOff}`,transition:"background 300ms ease"}}/>)}
-                </div>
+                <div style={{marginBottom:"5vh"}}><LegDots won={s} total={match.game.config.legsToWin} size={24}/></div>
                 <div className="label-upper" style={{fontSize:"min(28px,2.6vw)",fontWeight:600,color:active?textHi:textMid,letterSpacing:"0.04em",marginBottom:"3vh",textAlign:"center",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</div>
                 <div className="score-num" aria-live="polite" aria-label={`Rest: ${r}`} style={{fontSize:"min(260px,24vw)",fontWeight:800,color:active?green:textHi,lineHeight:0.9,letterSpacing:"-0.02em"}}>{r}</div>
                 {active&&<div className="label-upper" style={{marginTop:"4vh",fontSize:"min(16px,1.4vw)",color:green,letterSpacing:"0.14em"}}>▶ AM WURF</div>}
@@ -601,7 +606,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
       </div>
       <div style={{display:"flex",gap:8,padding:"8px 10px"}}>
         {sides.map(({p,name,r,h,s,co})=><div key={p} aria-label={`${name}, Rest: ${r}`} style={{flex:1,padding:"8px 6px",borderRadius:10,background:ap===p?greenDark:card,border:`2px solid ${ap===p?green:bdr}`,display:"flex",flexDirection:"column",width:"100%"}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontSize:11,color:ap===p?greenText:textLow,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:80}}>{name}</span><div style={{display:"flex",alignItems:"center",gap:4}}><span className="score-num" style={{fontSize:11,color:ap===p?greenText:textLow,fontWeight:700}}>{s}</span><div style={{display:"flex",gap:2}}>{[0,1].map(i=><div key={i} style={{width:8,height:8,borderRadius:"50%",background:i<s?green:bdr,border:`1px solid ${i<s?green:textOff}`}}/>)}</div></div></div>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontSize:11,color:ap===p?greenText:textLow,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:80}}>{name}</span><div style={{display:"flex",alignItems:"center",gap:4}}><span className="score-num" style={{fontSize:11,color:ap===p?greenText:textLow,fontWeight:700}}>{s}</span><LegDots won={s} total={match.game.config.legsToWin} size={8}/></div></div>
           <div className="score-num" style={{fontSize:36,fontWeight:800,textAlign:"center",color:r===0?green:textHi,lineHeight:1.1}}>{r}</div>
           {co&&r<=170&&r>1&&<div style={{fontSize:9,color:orange,textAlign:"center",marginTop:2}}>{co}</div>}
           <div style={{fontSize:9,color:textOff,textAlign:"center",marginTop:3,height:14,overflow:"hidden"}}>{h.slice(-5).join("·")}</div>
@@ -727,8 +732,9 @@ function HelpModal({onClose}){
           <div><span style={{color:orange}}>Double Out</span> — letzter Dart muss Double oder Bull sein</div>
           <div style={{marginTop:12,color:textMid,fontWeight:600,marginBottom:2,fontSize:10,letterSpacing:"0.06em"}}>AKTIONEN</div>
           <div><span style={{color:colRed}}>BUST</span> — Überwurf, Rest bleibt unverändert</div>
-          <div>↩ — letzten Einzelwurf zurücknehmen</div>
-          <div>↩L — letztes Leg komplett zurücksetzen</div>
+          <div>Dart ↩ — letzten Dart vor dem Eintragen entfernen</div>
+          <div>Wurf ↩ — letzte Aufnahme zurücknehmen</div>
+          <div>Leg ↩ — letztes Leg komplett zurücksetzen</div>
           <div style={{marginTop:12,color:textOff}}>Fortschritt wird automatisch gespeichert.</div>
         </div>
     </Modal>
@@ -817,7 +823,7 @@ function GroupOverview({groupPhase,config,onOpen,onStartKo,onTvOverview,onShowHe
   );
 }
 
-function RulesModal({config,onClose}){
+function RulesModal({config,hasGroups,onClose}){
   const bo=config.legsToWin*2-1;
   const finalLegsToWin=config.finalLegsToWin??config.legsToWin;
   const finalBo=finalLegsToWin*2-1;
@@ -842,10 +848,17 @@ function RulesModal({config,onClose}){
           {hasStaggeredFinal&&<div><span style={{color:greenText}}>{config.thirdPlace?"Finale & Spiel um Platz 3":"Finale"}</span>: Best of {finalBo} Legs — wer zuerst {finalLegsToWin} Legs gewinnt.</div>}
           <div>Wer im 1. Leg beginnt, wird vor dem Match festgelegt (Auswahl oder Zufall). Danach wechselt das Anwurfrecht nach jedem Leg.</div>
           <div style={{marginTop:12,color:textMid,fontWeight:600,marginBottom:2,fontSize:10,letterSpacing:"0.06em"}}>TURNIER</div>
-          <div>K.-o.-System — einmal verloren bedeutet raus (außer Halbfinal-Verlierer, siehe unten).</div>
-          <div>Paarungen werden vor Turnierstart zufällig ausgelost, auch die erste Runde.</div>
-          <div>Freilos (bei ungerader Teamzahl) steigt ohne Spiel automatisch in die nächste Runde auf.</div>
-          {config.thirdPlace&&<div>Beide Halbfinal-Verlierer spielen zusätzlich gegeneinander um Platz 3.</div>}
+          {hasGroups?<>
+            <div>Gruppenphase: 2 Gruppen à 4 Teams, ausgelost, jeder gegen jeden einmal.</div>
+            <div>Tabelle: Siege, dann Legdifferenz, dann direkter Vergleich.</div>
+            <div>Die ersten zwei jeder Gruppe spielen über Kreuz das Halbfinale (1. Gruppe 1 gegen 2. Gruppe 2 und umgekehrt).</div>
+            <div>Halbfinal-Sieger spielen das Finale, Verlierer um Platz 3.</div>
+          </>:<>
+            <div>K.-o.-System — einmal verloren bedeutet raus{config.thirdPlace?" (außer Halbfinal-Verlierer, siehe unten)":""}.</div>
+            <div>Paarungen werden vor Turnierstart zufällig ausgelost, auch die erste Runde.</div>
+            <div>Freilos (wenn die Teamzahl nicht aufgeht) steigt ohne Spiel automatisch in die nächste Runde auf.</div>
+            {config.thirdPlace&&<div>Beide Halbfinal-Verlierer spielen zusätzlich gegeneinander um Platz 3.</div>}
+          </>}
         </div>
     </Modal>
   );
@@ -873,7 +886,7 @@ function TvMatchCard({match,teams}){
         <span style={{color:match.winner===match.t2?green:textHi,fontSize:16,fontWeight:match.winner===match.t2?800:600,maxWidth:150,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t2}</span>
         <span className="score-num" style={{color:textHi,fontSize:started?22:16,fontWeight:800}}>{started&&!done?match.game.scores[1]:match.game.legs[1]}</span>
       </div>
-      {started&&!done&&<div style={{textAlign:"center",marginTop:6,fontSize:10,color:textLow}}>Sätze {match.game.legs[0]}:{match.game.legs[1]}</div>}
+      {started&&!done&&<div style={{textAlign:"center",marginTop:6,fontSize:10,color:textLow}}>Legs {match.game.legs[0]}:{match.game.legs[1]}</div>}
       {bye&&<div style={{textAlign:"center",marginTop:4,fontSize:9,color:textOff}}>Freilos</div>}
     </div>
   );
@@ -981,7 +994,7 @@ function TvAuto({bracket,groupPhase,config,theme,toggleTheme}){
   // bracket.config trägt das tatsächlich verwendete finalLegsToWin/thirdPlace (wie beim
   // Aufruf von buildBracket() in startKoPhase gesetzt) — das plain config-Prop hat das nicht,
   // ist aber die richtige Quelle während der Gruppenphase (noch kein bracket vorhanden).
-  const rules=showRules&&<RulesModal config={bracket?bracket.config:config} onClose={()=>setShowRules(false)}/>;
+  const rules=showRules&&<RulesModal config={bracket?bracket.config:groupPhase?{...config,finalLegsToWin:3,thirdPlace:true}:config} hasGroups={!!groupPhase} onClose={()=>setShowRules(false)}/>;
   if(focus)return<><GlobalStyles/>{rules}<ScoringView match={focus.match} teams={focus.teams||(bracket?bracket.teams:groupPhase.teams)} roundName={focus.round.name} isDoubleOut={focus.round.isDoubleOut} onBack={()=>{}} onUpdate={()=>{}} isTV={true} tvControls={buttons}/></>;
   const overview=bracket?<TvOverview bracket={bracket}/>:<TvGroupOverview groupPhase={groupPhase}/>;
   return<><div style={{position:"fixed",top:16,right:16,zIndex:150,display:"flex",gap:8}}>{buttons}</div>{rules}{overview}</>;
