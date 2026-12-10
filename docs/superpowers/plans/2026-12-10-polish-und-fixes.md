@@ -105,4 +105,7 @@
 - [ ] **Step 4:** Commit `style: TV-Ansicht aufpoliert`
 
 ## Funde
-(wird in Task 1 gefüllt)
+1. Stats zeigen nach der Gruppenphase nur die vier K.-o.-Teams, Gruppenspiele fehlen.
+2. Wird ein laufendes Spiel neu geöffnet, ist der falsche Spieler als dran markiert.
+3. "Popup blockiert" erscheint immer, auch wenn das TV-Fenster aufgeht (`noopener` liefert stets `null`).
+4. Browser-Zurück nach dem Zurücksetzen stürzt ab (weißer Bildschirm).

@@ -1,0 +1,291 @@
+// E2E-Durchlauf gegen den Single-File-Build. `npm run e2e`, Screenshots mit SHOTS=<ordner>.
+// ONLY=name1,name2 führt nur diese Checks aus.
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+
+const URL_ = new URL("./dist/index.html", import.meta.url).href;
+const SHOTS = process.env.SHOTS;
+const ONLY = process.env.ONLY?.split(",");
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const browser = await chromium.launch();
+let passed = 0, failed = 0;
+
+async function check(name, fn, viewport = { width: 1280, height: 900 }) {
+  if (ONLY && !ONLY.includes(name)) return;
+  const ctx = await browser.newContext({ viewport });
+  ctx.setDefaultTimeout(4000);
+  const errors = [];
+  ctx.on("page", (p) => {
+    p.on("pageerror", (e) => errors.push(e.message));
+    p.on("console", (m) => m.type() === "error" && !/fonts\.g|ERR_/.test(m.text()) && errors.push(m.text()));
+  });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(URL_);
+    await fn(page, ctx);
+    assert.deepEqual(errors, [], "Fehler in der Konsole");
+    passed++;
+    console.log(`ok   ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${name}: ${e.message.split("\n").slice(0, 4).join(" | ")}`);
+  }
+  await ctx.close();
+}
+
+const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+const btn = (page, name) => page.getByRole("button", { name });
+const body = (page) => page.locator("body").innerText();
+
+async function start(page, { teams = 8, score = 301, names } = {}) {
+  await page.getByText("Turnier starten").waitFor();
+  for (let i = 8; i < teams; i++) await btn(page, "Ein Team mehr").click();
+  for (let i = 8; i > teams; i--) await btn(page, "Ein Team weniger").click();
+  if (names) for (let i = 0; i < teams; i++) await page.getByLabel(`Team ${i + 1} Name`).fill(names(i));
+  await btn(page, String(score)).click();
+  await btn(page, "Turnier starten").click();
+}
+
+const openMatches = (page) => page.locator("button:not([disabled])", { hasText: "Spielen" });
+
+async function openNext(page, starter = 0) {
+  await openMatches(page).first().click();
+  await page.getByText("Wer beginnt?").waitFor();
+  await page.locator("button").nth(2 + starter).click(); // [301][501][Team 1][Team 2]
+}
+
+async function throwDarts(page, ...darts) {
+  for (const d of darts) await btn(page, d).first().click();
+  await btn(page, /eintragen/).click();
+}
+const miss = async (page) => { await btn(page, "Rest Miss").click(); await btn(page, /eintragen/).click(); };
+const ton80 = (page) => throwDarts(page, "Triple 20", "Triple 20", "Triple 20");
+const finish121 = (page) => throwDarts(page, "Triple 20", "Single 11", "Bullseye");
+
+// Spieler 1 (Anwurf in Leg 1) gewinnt Leg `leg` bei 301, Single und Double Out.
+async function winLeg(page, leg) {
+  if (leg % 2 === 0) await miss(page);
+  await ton80(page);
+  await miss(page);
+  await finish121(page);
+}
+async function winMatch(page) {
+  await openNext(page);
+  for (let leg = 1; leg <= 3; leg++) {
+    await winLeg(page, leg);
+    if (await page.getByText(/gewinnt/).count()) break;
+  }
+  await page.getByRole("button", { name: "Zurück", exact: true }).click();
+}
+async function playAllOpen(page) {
+  for (let i = 0; i < 40 && (await openMatches(page).count()); i++) await winMatch(page);
+}
+
+const rest = async (page) =>
+  (await page.locator('[aria-label*=", Rest:"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute("aria-label").split("Rest: ")[1]))));
+
+// Index der grün umrandeten Spielerkarte
+const activeCard = (page) =>
+  page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.color = "var(--green)";
+    const green = getComputedStyle(probe).color;
+    probe.remove();
+    return [...document.querySelectorAll('[aria-label*=", Rest:"]')].findIndex((e) => getComputedStyle(e).borderTopColor === green);
+  });
+
+const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("dart-turnier-v3")));
+const tv = async (ctx) => {
+  const p = await ctx.newPage();
+  await p.setViewportSize({ width: 1920, height: 1080 });
+  await p.goto(URL_ + "?tv=overview");
+  return p;
+};
+
+// ── Turnierläufe ──
+await check("8-teams-durchlauf", async (page) => {
+  await shot(page, "01-setup");
+  await start(page);
+  await shot(page, "02-gruppen");
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click();
+  await playAllOpen(page);
+  assert.match(await body(page), /turniersieger/i);
+  const gp = await saved(page);
+  assert.ok(gp.bracket.rounds.every((r) => r.matches.every((m) => m.winner !== null)), "alle KO-Spiele entschieden");
+  await shot(page, "04-bracket");
+  await btn(page, "Statistiken").click();
+  await shot(page, "07-stats");
+});
+
+await check("stats-mit-gruppenphase", async (page) => {
+  await start(page, { names: (i) => `Mannschaft${i}` });
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click();
+  await btn(page, "Statistiken").click();
+  const text = await body(page);
+  for (let i = 0; i < 8; i++) assert.ok(text.includes(`Mannschaft${i}`), `Mannschaft${i} fehlt in den Stats`);
+});
+
+await check("12-teams-durchlauf", async (page) => {
+  await start(page, { teams: 12 });
+  await playAllOpen(page);
+  assert.match(await body(page), /turniersieger/i);
+});
+
+await check("3-teams-durchlauf", async (page) => {
+  await start(page, { teams: 3 });
+  await playAllOpen(page);
+  assert.match(await body(page), /turniersieger/i);
+});
+
+// ── Scoring ──
+await check("bust", async (page) => {
+  await start(page);
+  await openNext(page);
+  await ton80(page); await miss(page);
+  await ton80(page); // 121 - 180 → Bust
+  assert.deepEqual(await rest(page), [121, 301]);
+  assert.equal(await activeCard(page), 1);
+}, { width: 390, height: 844 });
+
+await check("undo-dart", async (page) => {
+  await start(page);
+  await openNext(page);
+  await btn(page, "Triple 20").click();
+  await btn(page, "Single 1").first().click();
+  await btn(page, "Letzten Dart entfernen").click();
+  await btn(page, "60 eintragen").click();
+  assert.deepEqual(await rest(page), [241, 301]);
+  await shot(page, "03-scoring");
+}, { width: 390, height: 844 });
+
+await check("undo-aufnahme", async (page) => {
+  await start(page);
+  await openNext(page);
+  await ton80(page);
+  await btn(page, "Letzte Aufnahme zurücknehmen").click();
+  assert.deepEqual(await rest(page), [301, 301]);
+  await btn(page, "180 eintragen").click();
+  assert.deepEqual(await rest(page), [121, 301]);
+});
+
+await check("undo-leg", async (page) => {
+  await start(page);
+  await openNext(page);
+  await winLeg(page, 1);
+  await btn(page, "Letztes Leg zurücknehmen").click();
+  assert.deepEqual((await saved(page)).groupPhase.group1[0].game.legs, [0, 0]);
+});
+
+await check("undo-nach-matchende-raeumt-finale", async (page) => {
+  await start(page, { teams: 4 });
+  await openNext(page);
+  await winLeg(page, 1); await winLeg(page, 2);
+  await btn(page, /Leg zurück/).click();
+  const b = (await saved(page)).bracket;
+  assert.equal(b.rounds[0].matches[0].winner, null);
+  assert.equal(b.rounds[1].matches[0].t1, null);
+});
+
+await check("anwurf", async (page) => {
+  await start(page);
+  await openNext(page, 1);
+  assert.equal(await activeCard(page), 1);
+  await btn(page, "Anwurf ändern").click();
+  await page.locator("button").nth(2).click();
+  assert.equal(await activeCard(page), 0);
+});
+
+await check("301-501", async (page) => {
+  await start(page);
+  await openMatches(page).first().click();
+  await btn(page, "501").click();
+  await page.locator("button").nth(2).click();
+  assert.deepEqual(await rest(page), [501, 501]);
+});
+
+await check("wer-ist-dran-nach-wiederoeffnen", async (page) => {
+  await start(page);
+  await openNext(page);
+  await ton80(page);
+  await page.reload();
+  await openMatches(page).first().click();
+  assert.deepEqual(await rest(page), [121, 301]);
+  assert.equal(await activeCard(page), 1, "Spieler 2 muss markiert sein");
+});
+
+// ── TV ──
+await check("tv-folgt-scorer", async (page, ctx) => {
+  await start(page);
+  const screen = await tv(ctx);
+  await screen.getByText("Gruppenphase").waitFor();
+  await shot(screen, "06-tv-uebersicht");
+  await openNext(page);
+  await ton80(page);
+  await screen.getByLabel("Rest: 121").waitFor();
+  await shot(screen, "05-tv-match");
+});
+
+await check("tv-vor-start", async (page, ctx) => {
+  const screen = await tv(ctx);
+  await screen.getByText("Turnier starten").waitFor();
+  await start(page);
+  await screen.getByText("Gruppenphase").waitFor();
+});
+
+await check("tv-kein-falscher-popup-hinweis", async (page, ctx) => {
+  await start(page);
+  const [popup] = await Promise.all([ctx.waitForEvent("page"), btn(page, "TV-Übersicht öffnen").click()]);
+  await popup.getByText("Gruppenphase").waitFor();
+  assert.doesNotMatch(await body(page), /blockiert/);
+});
+
+// ── Verwaltung ──
+await check("sounds-speichern", async (page) => {
+  await start(page, { teams: 4 });
+  await btn(page, "Sounds konfigurieren").click();
+  await page.locator("#snd-bust").fill("https://example.invalid/bust.mp3");
+  await btn(page, "Speichern").click();
+  await page.reload();
+  await btn(page, "Sounds konfigurieren").click();
+  assert.equal(await page.locator("#snd-bust").inputValue(), "https://example.invalid/bust.mp3");
+});
+
+await check("reset", async (page) => {
+  await start(page);
+  await btn(page, "Turnier zurücksetzen").click();
+  await page.getByRole("button", { name: "Zurücksetzen", exact: true }).click();
+  await page.getByText("Turnier starten").waitFor();
+  await page.reload();
+  await page.getByText("Turnier starten").waitFor();
+});
+
+await check("browser-zurueck-nach-reset", async (page) => {
+  await start(page);
+  await btn(page, "Turnier zurücksetzen").click();
+  await page.getByRole("button", { name: "Zurücksetzen", exact: true }).click();
+  await page.goBack();
+  await page.waitForTimeout(200);
+  await page.getByText("Turnier starten").waitFor();
+});
+
+await check("theme", async (page) => {
+  await btn(page, "Zu Hellmodus wechseln").click();
+  await page.reload();
+  await btn(page, "Zu Dunkelmodus wechseln").waitFor();
+});
+
+await check("lange-namen", async (page) => {
+  await start(page, { names: (i) => `Die unglaublich langen Pfeilewerfer ${i}` });
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+  assert.ok(await fits(), "Gruppenübersicht scrollt horizontal");
+  await openNext(page);
+  assert.ok(await fits(), "Scoring scrollt horizontal");
+}, { width: 390, height: 844 });
+
+await browser.close();
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
