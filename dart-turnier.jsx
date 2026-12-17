@@ -461,7 +461,10 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
   const dv=(d)=>dartValue(d.field,d.multi);
   const dl=(d)=>dartLabel(d.field,d.multi);
   const dTotal=darts.reduce((s,d)=>s+dv(d),0);
-  const addDart=(f,multi)=>{if(darts.length>=3)return;setDarts([...darts,{field:f,multi}]);};
+  const[sel,setSel]=useState(null);
+  useEffect(()=>{setSel(null);},[darts.length]);
+  // Ist ein Dart angetippt, ersetzt der nächste Dart genau diesen statt anzuhängen.
+  const addDart=(f,multi)=>{if(sel!==null){setDarts(darts.map((d,i)=>i===sel?{field:f,multi}:d));setSel(null);return;}if(darts.length>=3)return;setDarts([...darts,{field:f,multi}]);};
 
   // Parst "T20"/"D25"/"0" usw. aus dem manuellen Text-Feld — auch mehrere auf
   // einmal, komma-/leerzeichengetrennt ("T20, S5, T2"), da User intuitiv gleich
@@ -583,9 +586,9 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
 
   const renderDarts=()=>{
     const mc={S:textMid,D:green,T:colRed};
-    const colA=[20,18,16,14,12,10,8,6,4,2];
-    const colB=[19,17,15,13,11,9,7,5,3,1];
-    const dis3=darts.length>=3;
+    const colA=[1,2,3,4,5,6,7,8,9,10];
+    const colB=[11,12,13,14,15,16,17,18,19,20];
+    const dis3=darts.length>=3&&sel===null;
     const cell=(field,multi,label)=><button key={multi} onClick={()=>addDart(field,multi)} aria-disabled={dis3?"true":undefined} aria-label={field===25?(multi==="D"?"Bullseye":"Single Bull"):`${multi==="S"?"Single":multi==="D"?"Double":"Triple"} ${field}`} style={{background:dis3?bg:surf2,border:`1px solid ${dis3?bdrSoft:bdr}`,borderRadius:6,padding:"8px 0",color:dis3?textOff:mc[multi],fontSize:14,fontWeight:600,cursor:dis3?"default":"pointer",fontFamily:F}}>{label}</button>;
     const halfHeader=<div style={{display:"grid",gridTemplateColumns:"20px 1fr 1fr 1fr",gap:4,padding:"0 0 4px"}}>
       <div/>
@@ -602,7 +605,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
     </div>;
     return<div style={{padding:"8px 8px",flex:1,display:"flex",flexDirection:"column"}}>
       <div style={{display:"flex",gap:8,justifyContent:"center",padding:"8px 0",minHeight:42}}>
-        {[0,1,2].map(i=><div key={i} style={{width:70,padding:"8px 0",borderRadius:8,textAlign:"center",background:darts[i]?greenDark:card,border:`1px solid ${darts[i]?greenBdr:bdr}`}}>{darts[i]?<><div style={{fontSize:14,fontWeight:700,color:mc[darts[i].multi]}}>{dl(darts[i])}</div><div style={{fontSize:11,color:textLow}}>{dv(darts[i])}</div></>:<div style={{fontSize:11,color:textOff}}>Dart {i+1}</div>}</div>)}
+        {[0,1,2].map(i=><div key={i} role={darts[i]?"button":undefined} tabIndex={darts[i]?0:undefined} aria-label={darts[i]?`Dart ${i+1} ${dl(darts[i])} ändern`:undefined} aria-pressed={darts[i]?sel===i:undefined} onClick={()=>darts[i]&&setSel(sel===i?null:i)} onKeyDown={e=>{if(darts[i]&&(e.key==="Enter"||e.key===" ")){e.preventDefault();setSel(sel===i?null:i);}}} style={{width:70,padding:"8px 0",borderRadius:8,textAlign:"center",cursor:darts[i]?"pointer":"default",background:darts[i]?greenDark:card,border:`1px solid ${sel===i?colRed:darts[i]?greenBdr:bdr}`}}>{darts[i]?<><div style={{fontSize:14,fontWeight:700,color:mc[darts[i].multi]}}>{dl(darts[i])}</div><div style={{fontSize:11,color:textLow}}>{dv(darts[i])}</div></>:<div style={{fontSize:11,color:textOff}}>Dart {i+1}</div>}</div>)}
         {darts.length>0&&<div style={{alignSelf:"center",padding:"8px 12px",background:surf2,borderRadius:8,border:`1px solid ${bdr}`}}><div className="score-num" style={{fontSize:18,fontWeight:700,color:textHi}}>{dTotal}</div></div>}
       </div>
       <div className="darts-cols">

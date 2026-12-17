@@ -211,6 +211,32 @@ await check("fruehere-aufnahme-korrigieren-mit-log", async (page) => {
   assert.match(await body(page), /Aufnahme 1: T20 T20 T20 → T20 T20 S1/, "Log muss das Neuladen überleben");
 }, { width: 390, height: 844 });
 
+await check("felder-von-1-oben-links-spaltenweise", async (page) => {
+  await start(page);
+  await openNext(page);
+  const box = (n) => page.getByRole("button", { name: `Single ${n}`, exact: true }).boundingBox();
+  const [b1, b2, b10, b11, b20] = await Promise.all([1, 2, 10, 11, 20].map(box));
+  assert.ok(b2.y > b1.y && Math.abs(b2.x - b1.x) < 2, "2 liegt unter 1");
+  assert.ok(b10.y > b2.y && Math.abs(b10.x - b1.x) < 2, "10 ist unten in der linken Spalte");
+  assert.ok(b11.x > b1.x && Math.abs(b11.y - b1.y) < 2, "11 steht oben in der rechten Spalte");
+  assert.ok(b20.y > b11.y && b20.x > b1.x, "20 ist unten rechts");
+}, { width: 390, height: 844 });
+
+await check("geworfenen-dart-antippen-ersetzt-ihn", async (page) => {
+  await start(page);
+  await openNext(page);
+  await btn(page, "Triple 20").click();
+  await btn(page, "Triple 19").click();
+  await btn(page, "Single 5").click();
+  await btn(page, /Dart 2 .* ändern/).click();
+  await page.getByRole("button", { name: "Single 1", exact: true }).click();
+  assert.match(await body(page), /T20/);
+  assert.match(await body(page), /S1/);
+  assert.doesNotMatch(await body(page), /T19/);
+  await btn(page, /eintragen/).click();
+  assert.deepEqual(await rest(page), [301 - 60 - 1 - 5, 301]);
+}, { width: 390, height: 844 });
+
 await check("korrektur-mit-konflikt-wird-abgelehnt", async (page) => {
   await start(page);
   await openNext(page);
