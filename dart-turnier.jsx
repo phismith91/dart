@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as Tone from "tone";
-import { throwTotal, throwDarts, undoTurn, undoLeg as engineUndoLeg, setStarter, getStats, createGame } from "./src/engine.js";
+import { throwTotal, throwDarts, undoTurn, undoLeg as engineUndoLeg, editTurn as engineEditTurn, setStarter, getStats, createGame } from "./src/engine.js";
 import { getCheckout as engineGetCheckout } from "./src/checkouts.js";
 import { IMPOSSIBLE_TOTALS, dartValue, dartLabel, isValidDart } from "./src/types.js";
 import { newMatch, buildGroups, groupStandings } from "./groups.js";
@@ -79,8 +79,8 @@ function legHistory(game,player){return game.turns.filter(t=>t.player===player).
 // abgeschlossenen Legs liegen nur noch in legResults[].turns.
 function fullMatchHistory(game){
   const entries=[];
-  game.legResults.forEach(lr=>lr.turns.forEach(t=>entries.push({...t,leg:lr.leg})));
-  game.turns.forEach(t=>entries.push({...t,leg:game.currentLeg}));
+  game.legResults.forEach(lr=>lr.turns.forEach((t,idx)=>entries.push({...t,leg:lr.leg,idx})));
+  game.turns.forEach((t,idx)=>entries.push({...t,leg:game.currentLeg,idx}));
   return entries;
 }
 
@@ -347,6 +347,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
   const[npad,setNpad]=useState("");
   const[showStarter,setShowStarter]=useState(!match.started);
   const[darts,setDarts]=useState([]);
+  const[editing,setEditing]=useState(null); // {leg,idx,player,n,darts} der Aufnahme, die im Verlauf korrigiert wird
   const[dartInput,setDartInput]=useState("");
   const[dartInputError,setDartInputError]=useState(false);
 
@@ -386,13 +387,21 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
     else if(tab===5&&darts.length){addDarts(darts);setDarts([]);}
   };
   useEffect(()=>{
+    // Herkunft beim Fokussieren merken: Chromium setzt :focus-visible beim Tastendruck auch auf angeklickte Buttons
+    let kbFocus=null;
+    const onFocus=(e)=>{kbFocus=e.target.matches(":focus-visible")?e.target:null;};
+    const onPointer=()=>{kbFocus=null;};
     const onKey=(e)=>{
       if(e.key!=="Enter")return;
+      // Per Tastatur fokussierte Buttons löst der Browser selbst aus, nach Maus/Touch trägt Enter die Aufnahme ein
+      if(e.target===kbFocus)return;
       e.preventDefault(); // sonst aktiviert der Browser zusätzlich den zuletzt fokussierten Button (doppelte Eintragung)
       onEnterRef.current();
     };
     window.addEventListener("keydown",onKey);
-    return()=>window.removeEventListener("keydown",onKey);
+    window.addEventListener("focusin",onFocus);
+    window.addEventListener("pointerdown",onPointer);
+    return()=>{window.removeEventListener("keydown",onKey);window.removeEventListener("focusin",onFocus);window.removeEventListener("pointerdown",onPointer);};
   },[]);
 
   // TV-Fenster hat kein eigenes Eingabegerät — bekommt Bust/180/Checkout/Sieger-Momente
@@ -417,16 +426,28 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
   // Nur möglich, wenn die Aufnahme über den Darts-Tab kam (turn.darts gesetzt) — bei
   // Numpad/Grid/Favoriten kennt die Engine nur die Summe (turn.score), die bei einem
   // Bust zudem nicht die tatsächlich eingegebene Zahl ist (Engine speichert sie nicht).
+  // Korrekturen als Log am Match: "after" = Anzahl Aufnahmen zum Zeitpunkt der Korrektur, damit der Verlauf sie an der richtigen Stelle zeigt.
+  const logCorrection=(m,text)=>{(m.corrections??=[]).push({after:fullMatchHistory(m.game).length,text});};
+  const dartsText=(ds)=>ds.map(d=>dartLabel(d.field,d.multiplier)).join(" ");
+  const saveEdit=(newDarts)=>{
+    const e=editing;
+    const res=engineEditTurn(match.game,e.leg,e.idx,newDarts.map(d=>({field:d.field,multiplier:d.multi})));
+    if(res.result.error)return res.result.error==="EDIT_CONFLICT"?"Mit dieser Änderung wären spätere Würfe ungültig (Bust oder Leg-Ende würden sich ändern). Nimm erst die späteren Würfe zurück.":(res.result.message||res.result.error);
+    const m=structuredClone(match);m.game=res.state;
+    logCorrection(m,`Leg ${e.leg} · ${e.player===0?t1:t2} · Aufnahme ${e.n}: ${dartsText(res.result.previous.darts)} → ${dartsText(res.result.turn.darts)}`);
+    setEditing(null);onUpdate(m);return null;
+  };
   const undoThrow=()=>{
     const lastTurn=match.game.turns[match.game.turns.length-1];
     const res=undoTurn(match.game);
     if(res.result.error)return;
     const m=structuredClone(match);m.game=res.state;
+    logCorrection(m,`Aufnahme zurückgenommen: ${lastTurn.player===0?t1:t2} · ${lastTurn.darts?lastTurn.darts.map(d=>dartLabel(d.field,d.multiplier)).join(" "):lastTurn.score}`);
     if(lastTurn?.darts){setDarts(lastTurn.darts.map(d=>({field:d.field,multi:d.multiplier})));setTab(5);}
     else if(lastTurn&&!lastTurn.isBust){setNpad(String(lastTurn.score));setTab(4);}
     onUpdate(m);
   };
-  const undoLeg=()=>{const res=engineUndoLeg(match.game);if(res.result.error)return;const m=structuredClone(match);m.game=res.state;m.winner=null;onUpdate(m);};
+  const undoLeg=()=>{const res=engineUndoLeg(match.game);if(res.result.error)return;const lr=match.game.legResults[match.game.legResults.length-1];const m=structuredClone(match);m.game=res.state;m.winner=null;logCorrection(m,`Leg ${lr.leg} zurückgenommen`);onUpdate(m);};
   const selectStarter=(p)=>{const res=setStarter(match.game,p-1);const m=structuredClone(match);m.game=res.state;m.started=true;setShowStarter(false);onUpdate(m);};
   // Spiellänge (301/501) pro Match umschaltbar, solange noch kein Dart geworfen wurde —
   // baut match.game mit derselben Config neu auf, nur startScore geändert. Danach (nach
@@ -548,7 +569,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
         <button className="btn btn-primary" onClick={onBack}>Zurück</button>
         <button className="btn btn-danger" onClick={undoLeg} disabled={locked}><Icon name="undo"/>Leg zurück</button>
       </div>
-      {locked&&<div style={{fontSize:13,color:textLow,textAlign:"center"}}>Folgespiel bereits gespielt — erst dort die Legs zurücknehmen.</div>}
+      {locked&&<div style={{fontSize:13,color:textLow,textAlign:"center"}}>Gesperrt: Das Ergebnis ist schon in ein Folgespiel eingeflossen.</div>}
     </div>
   );
 
@@ -606,10 +627,13 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
   // Wurfhistorie: alle Aufnahmen des Spiels, neueste zuerst — Einzeldarts wenn über den
   // Darts-Tab eingegeben, sonst nur die Summe (Numpad/Zahl/Favoriten kennen keine Einzeldarts).
   const renderHistory=()=>{
-    const entries=[...fullMatchHistory(match.game)].reverse();
+    const hist=fullMatchHistory(match.game);const corr=match.corrections||[];
+    // chronologisch mischen (Korrektur direkt nach der Aufnahme, bei der sie passierte), dann neueste zuerst
+    const entries=[...corr.filter(c=>c.after===0).map(c=>({corr:c})),...hist.flatMap((t,i)=>[t,...corr.filter(c=>c.after===i+1).map(c=>({corr:c}))])].reverse();
     if(!entries.length)return<div style={{textAlign:"center",color:textOff,fontSize:12,padding:"40px 20px"}}>Noch keine Aufnahmen in diesem Spiel.</div>;
     return<div style={{padding:"8px 8px",flex:1,display:"flex",flexDirection:"column",gap:8,overflowY:"auto"}}>
       {entries.map((t,i)=>{
+        if(t.corr)return<div key={i} style={{padding:"8px 12px",background:orangeDark,border:`1px solid ${orange}`,borderRadius:8,fontSize:12,color:orange}}>Korrektur — {t.corr.text}</div>;
         const name=t.player===0?t1:t2;
         const detail=t.darts?t.darts.map(d=>dartLabel(d.field,d.multiplier)).join(" · "):`${t.score} Punkte`;
         return<div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 12px",background:card,border:`1px solid ${t.isBust?colRed:bdr}`,borderRadius:8}}>
@@ -617,7 +641,10 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
             <span style={{fontSize:11,color:textOff}}>Leg {t.leg} · {name}</span>
             <span style={{fontSize:13,color:t.isBust?colRed:textHi,fontWeight:600}}>{detail}</span>
           </div>
-          <span className="score-num" style={{fontSize:14,fontWeight:700,color:t.isBust?colRed:green}}>{t.isBust?"Bust":t.score}</span>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <span className="score-num" style={{fontSize:14,fontWeight:700,color:t.isBust?colRed:green}}>{t.isBust?"Bust":t.score}</span>
+            {t.darts&&<button className="btn" aria-label={`Aufnahme korrigieren: ${detail.replaceAll(" · "," ")}`} onClick={()=>setEditing({leg:t.leg,idx:t.idx,player:t.player,n:hist.filter(x=>x.leg===t.leg&&x.idx<=t.idx&&x.player===t.player).length,darts:t.darts.map(d=>({field:d.field,multi:d.multiplier}))})}>Ändern</button>}
+          </div>
         </div>;
       })}
     </div>;
@@ -655,6 +682,7 @@ function ScoringView({match,teams,roundName,isDoubleOut,onBack,onUpdate,isTV,tvC
       <div id="scoring-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`} style={{flex:1,display:"flex",flexDirection:"column",minHeight:250,}}>
         {tab===5&&renderDarts()}{tab===6&&renderHistory()}
       </div>
+      {editing&&<TurnEditor key={`${editing.leg}-${editing.idx}`} edit={editing} name={editing.player===0?t1:t2} onSave={saveEdit} onClose={()=>setEditing(null)}/>}
     </div>
   );
 }
@@ -726,6 +754,44 @@ function Modal({titleId,onClose,maxWidth=380,accent,children}){
         {children}
       </div>
     </div>
+  );
+}
+
+// Korrektur einer bereits eingetragenen Aufnahme: Dart antippen, Multiplikator + Feld wählen.
+function TurnEditor({edit,name,onSave,onClose}){
+  const[darts,setDarts]=useState(edit.darts);
+  const[sel,setSel]=useState(0);
+  const[multi,setMulti]=useState(edit.darts[0].multi);
+  const[err,setErr]=useState(null);
+  const changed=darts.some((d,i)=>d.field!==edit.darts[i].field||d.multi!==edit.darts[i].multi);
+  const pick=(i)=>{setSel(i);setMulti(darts[i].multi);};
+  const setField=(field)=>{
+    const m=field===0?"S":(field===25&&multi==="T")?"D":multi; // Bull hat kein Triple, Miss ist immer Single
+    setMulti(m);setErr(null);
+    setDarts(darts.map((d,i)=>i===sel?{field,multi:m}:d));
+    if(sel<darts.length-1)setSel(sel+1);
+  };
+  const fields=[...Array.from({length:20},(_,i)=>i+1),25,0];
+  const tog=(on)=>({background:on?green:surf2,border:`1px solid ${on?green:bdr}`,color:on?bg:textMid,fontFamily:F,fontWeight:700});
+  return(
+    <Modal titleId="edit-title" onClose={onClose} maxWidth={380}>
+      <h2 id="edit-title" style={{fontSize:14,fontWeight:700,color:textHi,fontFamily:F,margin:"0 0 4px"}}>Aufnahme korrigieren</h2>
+      <div style={{fontSize:11,color:textLow,marginBottom:12,fontFamily:F}}>Leg {edit.leg} · {name} · Aufnahme {edit.n}</div>
+      <div style={{display:"flex",gap:8,marginBottom:12}}>
+        {darts.map((d,i)=><button key={i} onClick={()=>pick(i)} aria-pressed={sel===i} aria-label={`Dart ${i+1} ${dartLabel(d.field,d.multi)} ändern`} style={{flex:1,borderRadius:8,...tog(sel===i)}}>{dartLabel(d.field,d.multi)}</button>)}
+      </div>
+      <div role="group" aria-label="Multiplikator" style={{display:"flex",gap:8,marginBottom:8}}>
+        {[["S","Single"],["D","Double"],["T","Triple"]].map(([k,l])=><button key={k} onClick={()=>{setMulti(k);setDarts(darts.map((d,i)=>i===sel&&d.field!==0?{...d,multi:k==="T"&&d.field===25?"D":k}:d));}} aria-pressed={multi===k} aria-label={l} style={{flex:1,borderRadius:6,...tog(multi===k)}}>{k}</button>)}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(6,1fr)",gap:4,marginBottom:12}}>
+        {fields.map(f=><button key={f} onClick={()=>setField(f)} aria-label={f===0?"Miss":`Feld ${f}`} style={{borderRadius:6,padding:"8px 0",fontSize:13,fontFamily:F,background:surf2,border:`1px solid ${bdr}`,color:textHi}}>{f===0?"Miss":f===25?"Bull":f}</button>)}
+      </div>
+      {err&&<div role="alert" style={{fontSize:12,color:colRed,marginBottom:12,fontFamily:F}}>{err}</div>}
+      <div style={{display:"flex",gap:8}}>
+        <button className="btn" onClick={onClose} style={{flex:1}}>Abbrechen</button>
+        <button className="btn btn-primary" disabled={!changed} onClick={()=>setErr(onSave(darts))} style={{flex:1}}>Speichern</button>
+      </div>
+    </Modal>
   );
 }
 
@@ -882,7 +948,7 @@ function RulesModal({config,hasGroups,onClose}){
             <div>Gruppenphase: 2 Gruppen à 4 Teams, ausgelost, jeder gegen jeden einmal.</div>
             <div>Tabelle: Siege, dann Legdifferenz, dann direkter Vergleich.</div>
             <div>Die ersten zwei jeder Gruppe spielen über Kreuz das Halbfinale (1. Gruppe 1 gegen 2. Gruppe 2 und umgekehrt).</div>
-            <div>Halbfinal-Sieger spielen das Finale, Verlierer um Platz 3.</div>
+            <div>Halbfinal-Sieger spielen das Finale{config.thirdPlace?", Verlierer um Platz 3":""}.</div>
           </>:<>
             <div>K.-o.-System — einmal verloren bedeutet raus{config.thirdPlace?" (außer Halbfinal-Verlierer, siehe unten)":""}.</div>
             <div>Paarungen werden vor Turnierstart zufällig ausgelost, auch die erste Runde.</div>
@@ -1025,7 +1091,7 @@ function TvAuto({bracket,groupPhase,config,theme,toggleTheme}){
   // bracket.config trägt das tatsächlich verwendete finalLegsToWin/thirdPlace (wie beim
   // Aufruf von buildBracket() in startKoPhase gesetzt) — das plain config-Prop hat das nicht,
   // ist aber die richtige Quelle während der Gruppenphase (noch kein bracket vorhanden).
-  const rules=showRules&&<RulesModal config={bracket?bracket.config:groupPhase?{...config,finalLegsToWin:3,thirdPlace:true}:config} hasGroups={!!groupPhase} onClose={()=>setShowRules(false)}/>;
+  const rules=showRules&&<RulesModal config={bracket?bracket.config:groupPhase?{...config,finalLegsToWin:3}:config} hasGroups={!!groupPhase} onClose={()=>setShowRules(false)}/>;
   if(focus)return<><GlobalStyles/>{rules}<ScoringView match={focus.match} teams={focus.teams||(bracket?bracket.teams:groupPhase.teams)} roundName={focus.round.name} isDoubleOut={focus.round.isDoubleOut} onBack={()=>{}} onUpdate={()=>{}} isTV={true} tvControls={buttons}/></>;
   const overview=bracket?<TvOverview bracket={bracket}/>:<TvGroupOverview groupPhase={groupPhase}/>;
   return<><div style={{position:"fixed",top:16,right:16,zIndex:150,display:"flex",gap:8}}>{buttons}</div>{rules}{overview}</>;
@@ -1068,11 +1134,12 @@ export default function DartTurnier(){
     if(!tvParam)return;
     const onSt=(e)=>{
       if(e.key===THEME_KEY){if(e.newValue)setTheme(e.newValue);return;}
-      if(e.key!==SK||!e.newValue)return;
+      if(e.key!==SK)return;
+      if(!e.newValue){window.location.reload();return;} // Turnier zurückgesetzt
       try{
         const s=JSON.parse(e.newValue);
         if(!s?.bracket&&!s?.groupPhase)return;
-        setBracket(s.bracket||null);setGroupPhase(s.groupPhase||null);
+        setBracket(s.bracket||null);setGroupPhase(s.groupPhase||null);customSounds=s.sounds||{};
         // Falls das TV-Fenster schon offen war, bevor das Turnier gestartet wurde (noch auf "setup"
         // hängend), jetzt nachträglich in die TV-Ansicht wechseln statt für immer auf Setup zu bleiben
         setPhase(p=>{
@@ -1128,7 +1195,7 @@ export default function DartTurnier(){
     // Gekreuzt: Halbfinale 1 = Gruppe-1-Erster vs. Gruppe-2-Zweiter, Halbfinale 2 = Gruppe-2-Erster vs. Gruppe-1-Zweiter
     const koTeamIndices=[table1[0].team,table2[1].team,table2[0].team,table1[1].team];
     const koTeamNames=koTeamIndices.map(i=>groupPhase.teams[i]);
-    const b=buildBracket(koTeamNames,{...config,finalLegsToWin:3,thirdPlace:true});
+    const b=buildBracket(koTeamNames,{...config,finalLegsToWin:3});
     propagateBracket(b);
     setBracket(b);setPhase("bracket");
   };
@@ -1241,7 +1308,7 @@ export default function DartTurnier(){
   // ── SCORING / TV ──
   if((view==="scoring"||view==="tv")&&(bracket||groupPhase)&&activeMatchId){
     const result=findMatchAnywhere(bracket,groupPhase,activeMatchId);
-    return<><GlobalStyles/><ScoringView match={result.match} teams={result.teams} roundName={result.round.name} isDoubleOut={result.round.isDoubleOut} onBack={back} onUpdate={handleUpdate} isTV={view==="tv"} locked={!!bracket&&hasPlayedFollowUp(bracket,activeMatchId)}/></>;
+    return<><GlobalStyles/><ScoringView match={result.match} teams={result.teams} roundName={result.round.name} isDoubleOut={result.round.isDoubleOut} onBack={back} onUpdate={handleUpdate} isTV={view==="tv"} locked={!!bracket&&(!getMatch(bracket,activeMatchId)||hasPlayedFollowUp(bracket,activeMatchId))}/></>;
   }
 
   // ── STATS ──

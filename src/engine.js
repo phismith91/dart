@@ -315,10 +315,11 @@ export function undoLeg(state) {
   const lastLeg = state.legResults[state.legResults.length - 1];
   const newLegResults = state.legResults.slice(0, -1);
 
-  // Restore scores from the leg's turns
+  // Restore scores from the leg's turns, minus the winning turn: undoing the leg undoes that throw
+  const winningTurn = lastLeg.turns[lastLeg.turns.length - 1];
   const restoredScores = Array(state.config.playerCount).fill(state.config.startScore);
   const restoredTurns = [];
-  for (const turn of lastLeg.turns) {
+  for (const turn of lastLeg.turns.slice(0, -1)) {
     if (!turn.isBust) {
       restoredScores[turn.player] -= turn.score;
     }
@@ -367,7 +368,7 @@ export function undoLeg(state) {
       currentLeg: newCurrentLeg,
       currentSet: newCurrentSet,
       setStarter: newSetStarter,
-      currentPlayer: restoredTurns.length > 0 ? nextPlayer(restoredTurns[restoredTurns.length - 1].player, state.config.playerCount) : lastLeg.starter,
+      currentPlayer: winningTurn.player,
       legStarter: lastLeg.starter,
       winner: null,
     },
@@ -684,3 +685,49 @@ function isDecider(legs, legsPerSet, playerCount) {
 
 // ─── Exports ───
 export { Phase, CheckoutMode, DecidingLeg };
+
+/**
+ * Korrigiert die Darts einer früheren Aufnahme (auch aus einem abgeschlossenen Leg).
+ * Spielt das ganze Spiel mit der geänderten Aufnahme neu ab. Bleibt eine spätere Aufnahme
+ * dabei nicht gültig oder ändert sich Bust/Leg-Ende, bricht die Korrektur mit EDIT_CONFLICT ab
+ * und der State bleibt unverändert.
+ * shortcut: nur Legs-Modus ohne Sets und nur Aufnahmen mit Einzeldarts; bei Sets-Bedarf Replay um Set-Grenzen erweitern.
+ * @param {number} leg - Legnummer (1-basiert)
+ * @param {number} index - Position der Aufnahme im Leg (0-basiert, beide Spieler zusammen)
+ */
+export function editTurn(state, leg, index, darts) {
+  if (state.config.setsToWin) return { state, result: { error: 'EDIT_UNSUPPORTED', message: 'Korrektur im Sets-Modus nicht unterstützt' } };
+
+  const legs = [...state.legResults.map(lr => lr.turns), state.turns].map((turns, i) => ({
+    leg: i < state.legResults.length ? state.legResults[i].leg : state.currentLeg, turns,
+  }));
+  const found = legs.find(l => l.leg === leg && index >= 0 && index < l.turns.length);
+  if (!found) return { state, result: { error: 'TURN_NOT_FOUND', message: `Leg ${leg}, Aufnahme ${index}` } };
+
+  const all = legs.flatMap(l => l.turns.map((t, i) => ({ t, isEdit: l === found && i === index })));
+  if (all.some(x => !x.t.darts)) return { state, result: { error: 'NOT_EDITABLE', message: 'Aufnahme wurde als Summe eingegeben' } };
+  if (!Array.isArray(darts) || darts.length < 1 || darts.length > state.config.dartsPerTurn) {
+    return { state, result: { error: 'INVALID_DART_COUNT', message: `Expected 1-${state.config.dartsPerTurn} darts` } };
+  }
+  for (let i = 0; i < darts.length; i++) {
+    if (!isValidDart(darts[i].field, darts[i].multiplier)) {
+      return { state, result: { error: 'INVALID_DART', message: `Dart ${i + 1}: invalid field=${darts[i].field} multi=${darts[i].multiplier}` } };
+    }
+  }
+
+  const legEnds = new Set(state.legResults.map(lr => lr.turns[lr.turns.length - 1]));
+  const conflict = { state, result: { error: 'EDIT_CONFLICT', message: 'Spätere Aufnahmen wären nicht mehr gültig' } };
+  const first = state.legResults.length ? state.legResults[0].starter : state.legStarter;
+  let g = setStarter(createGame(state.config), first).state;
+  let newTurn = null;
+  for (const { t, isEdit } of all) {
+    if (g.currentPlayer !== t.player) return conflict;
+    const res = throwDarts(g, isEdit ? darts : t.darts);
+    if (res.result.error) return conflict;
+    const kind = res.result.type === 'BUST' ? 'BUST' : res.result.type === 'SCORE' ? 'SCORE' : 'END';
+    if (kind !== (legEnds.has(t) ? 'END' : t.isBust ? 'BUST' : 'SCORE')) return conflict;
+    if (isEdit) newTurn = res.result.turn;
+    g = res.state;
+  }
+  return { state: { ...state, ...g }, result: { type: 'EDIT_TURN', leg, index, turn: newTurn, previous: found.turns[index] } };
+}

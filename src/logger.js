@@ -14,6 +14,7 @@ import {
   throwTotal as _throwTotal,
   undoTurn as _undoTurn,
   undoLeg as _undoLeg,
+  editTurn as _editTurn,
   bullOffThrow as _bullOffThrow,
   setStarter as _setStarter,
   startTimer,
@@ -165,6 +166,16 @@ export function undoLeg(state) {
   return { state: appendLog(newState, entry), result };
 }
 
+export function editTurn(state, leg, index, darts) {
+  const { state: newState, result } = _editTurn(state, leg, index, darts);
+  if (result.error) return { state, result };
+  const label = (ds) => ds.map(d => dartLabel(d.field, d.multiplier));
+  const entry = logEntry('EDIT_TURN', result.previous.player, {
+    leg, index, from: label(result.previous.darts), to: label(result.turn.darts),
+  }, newState);
+  return { state: appendLog(newState, entry), result };
+}
+
 // ─── Log Helpers ───
 
 function summarizeLeg(legResult) {
@@ -287,12 +298,14 @@ export function generateMatchReport(state, playerNames = null) {
     }
   }
 
-  const undos = log.filter(e => e.type === 'UNDO_TURN' || e.type === 'UNDO_LEG');
+  const undos = log.filter(e => e.type === 'UNDO_TURN' || e.type === 'UNDO_LEG' || e.type === 'EDIT_TURN');
   if (undos.length > 0) {
     lines.push('');
     lines.push(`─── Korrekturen: ${undos.length} ───`);
     for (const u of undos) {
-      lines.push(`  ${u.ts.substring(11, 19)} ${u.type === 'UNDO_TURN' ? 'Wurf' : 'Leg'} zurück (${names[u.player]})`);
+      lines.push(u.type === 'EDIT_TURN'
+        ? `  ${u.ts.substring(11, 19)} Aufnahme korrigiert (${names[u.player]}, Leg ${u.data.leg}): ${u.data.from.join(' ')} → ${u.data.to.join(' ')}`
+        : `  ${u.ts.substring(11, 19)} ${u.type === 'UNDO_TURN' ? 'Wurf' : 'Leg'} zurück (${names[u.player]})`);
     }
   }
 

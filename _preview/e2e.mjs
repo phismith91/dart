@@ -141,6 +141,97 @@ await check("3-teams-durchlauf", async (page) => {
   assert.match(await body(page), /turniersieger/i);
 });
 
+await check("8-teams-ohne-platz-3", async (page) => {
+  await page.getByText("Turnier starten").waitFor();
+  await btn(page, "Spiel um Platz 3").click();
+  await start(page);
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click();
+  assert.ok(!(await saved(page)).bracket.rounds.some((r) => r.name === "Platz 3"));
+});
+
+await check("enter-auf-fokussiertem-button", async (page) => {
+  await start(page);
+  await openNext(page);
+  await page.keyboard.press("Tab"); // Tastaturmodus
+  await page.getByRole("button", { name: "Zurück", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("Weiter zur KO-Phase").or(page.getByText("Erst alle Gruppenspiele beenden")).waitFor({ timeout: 3000 });
+});
+
+await check("gruppen-leg-gesperrt-nach-ko-start", async (page) => {
+  await start(page);
+  await playAllOpen(page);
+  await btn(page, "Weiter zur KO-Phase").click();
+  await page.goBack(); // letztes Gruppenspiel aus der History
+  for (let i = 0; i < 3 && !(await btn(page, /Leg zurück/).count()); i++) await page.goBack();
+  assert.ok(await btn(page, /Leg zurück/).isDisabled(), "Leg zurück muss gesperrt sein");
+});
+
+await check("tv-folgt-reset", async (page, ctx) => {
+  await start(page);
+  const screen = await tv(ctx);
+  await screen.getByText("Gruppenphase").waitFor();
+  await btn(page, "Turnier zurücksetzen").click();
+  await btn(page, "Zurücksetzen").last().click();
+  await screen.getByText("Turnier starten").waitFor({ timeout: 3000 });
+});
+
+await check("enter-traegt-nach-mausklick-ein", async (page) => {
+  await start(page);
+  await openNext(page);
+  await btn(page, "Triple 20").click();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await rest(page), [241, 301]);
+});
+
+const setDart = async (page, slot, multi, field) => {
+  const dlg = page.getByRole("dialog");
+  await dlg.getByRole("button", { name: new RegExp(`^Dart ${slot} `) }).click();
+  await dlg.getByRole("button", { name: multi, exact: true }).click();
+  await dlg.getByRole("button", { name: field, exact: true }).click();
+};
+
+await check("fruehere-aufnahme-korrigieren-mit-log", async (page) => {
+  await start(page);
+  await openNext(page);
+  await ton80(page);       // P1 → 121
+  await miss(page);        // P2
+  await page.getByRole("tab", { name: "Verlauf" }).click();
+  await btn(page, /Aufnahme korrigieren: T20 T20 T20/).click();
+  await setDart(page, 3, "Single", "Feld 1"); // T20 T20 S1 = 121
+  await page.getByRole("dialog").getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("tab", { name: "Darts" }).click();
+  assert.deepEqual(await rest(page), [180, 301]);
+  await page.getByRole("tab", { name: "Verlauf" }).click();
+  assert.match(await body(page), /Aufnahme 1: T20 T20 T20 → T20 T20 S1/);
+  await page.reload();
+  await openMatches(page).first().click();
+  await page.getByRole("tab", { name: "Verlauf" }).click();
+  assert.match(await body(page), /Aufnahme 1: T20 T20 T20 → T20 T20 S1/, "Log muss das Neuladen überleben");
+}, { width: 390, height: 844 });
+
+await check("korrektur-mit-konflikt-wird-abgelehnt", async (page) => {
+  await start(page);
+  await openNext(page);
+  await ton80(page); await miss(page); await finish121(page); // P1 gewinnt Leg 1
+  await page.getByRole("tab", { name: "Verlauf" }).click();
+  await btn(page, /Aufnahme korrigieren: T20 T20 T20/).last().click();
+  await setDart(page, 3, "Single", "Feld 1");
+  await page.getByRole("dialog").getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("dialog").getByText(/spätere Würfe ungültig/).waitFor();
+  assert.deepEqual((await saved(page)).groupPhase.order[0].game.legs, [1, 0]);
+}, { width: 390, height: 844 });
+
+await check("undo-aufnahme-steht-im-log", async (page) => {
+  await start(page);
+  await openNext(page);
+  await ton80(page);
+  await btn(page, "Letzte Aufnahme zurücknehmen").click();
+  await page.getByRole("tab", { name: "Verlauf" }).click();
+  assert.match(await body(page), /Aufnahme zurückgenommen/);
+}, { width: 390, height: 844 });
+
 // ── Scoring ──
 await check("bust", async (page) => {
   await start(page);
@@ -479,7 +570,7 @@ await check("halbfinale-gesperrt-nach-finalstart", async (page) => {
   await page.locator("button", { hasText: before.teams[before.rounds[0].matches[0].t1] }).first().click();
   const undo = btn(page, /Leg zurück/);
   assert.ok(await undo.isDisabled(), "Leg zurück muss gesperrt sein");
-  assert.match(await body(page), /bereits gespielt/);
+  assert.match(await body(page), /Gesperrt/);
 });
 
 await check("tv-12-teams-passt", async (page, ctx) => {

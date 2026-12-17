@@ -8,7 +8,7 @@ import {
 } from '../src/types.js';
 import { getCheckout, isValidCheckoutDart, isCheckable } from '../src/checkouts.js';
 import {
-  createGame, throwDarts, throwTotal, undoTurn, undoLeg, getStats, getCheckoutSuggestion,
+  createGame, throwDarts, throwTotal, undoTurn, undoLeg, editTurn, getStats, getCheckoutSuggestion,
   bullOffThrow, setStarter, startTimer, checkTimer,
 } from '../src/engine.js';
 
@@ -321,6 +321,9 @@ res = undoLeg(res.state);
 eq(res.result.type, 'UNDO_LEG', 'Undo leg type');
 eq(res.state.legs[0], 0, 'P1 back to 0 legs');
 eq(res.state.phase, Phase.AWAITING_THROW, 'Back to playing');
+eq(res.state.scores[0], 40, 'Winning turn is reverted');
+eq(res.state.currentPlayer, 0, 'Winner throws again');
+eq(res.state.turns.length, 0, 'Winning turn removed');
 
 suite('Undo Nothing');
 state = createGame({});
@@ -784,6 +787,53 @@ eq(res.result.type, 'UNDO_LEG', 'Undo succeeded');
 eq(res.state.sets[0], 0, 'Set count correctly decremented to 0');
 eq(res.state.setResults.length, 0, 'setResults cleared');
 eq(res.state.legs[0], 1, 'P1 legs restored (1 before decider)');
+
+// ═══════════════════════════════════════════
+// EDIT TURN — nachträgliche Korrektur einer früheren Aufnahme
+// ═══════════════════════════════════════════
+suite('editTurn — frühere Aufnahme im laufenden Leg');
+state = createGame({ startScore: 301, checkoutMode: 'single', legsToWin: 2 });
+res = throwDarts(state, [T(20), T(20), T(20)]);        // P1 180 → 121
+res = throwDarts(res.state, [S(20), S(20), S(20)]);    // P2 60 → 241
+res = editTurn(res.state, 1, 0, [T(20), T(20), S(1)]); // P1 war 121 → Rest 180
+eq(res.result.type, 'EDIT_TURN', 'Edit type');
+eq(res.state.scores[0], 180, 'P1 Rest neu berechnet');
+eq(res.state.scores[1], 241, 'P2 unverändert');
+eq(res.state.currentPlayer, 0, 'P1 wieder am Wurf');
+eq(res.state.turns.length, 2, 'Anzahl Aufnahmen gleich');
+eq(res.state.turns[0].score, 121, 'Neue Aufnahme gespeichert');
+eq(res.result.previous.score, 180, 'Alte Aufnahme im Ergebnis');
+
+suite('editTurn — Aufnahme in abgeschlossenem Leg');
+state = createGame({ startScore: 100, checkoutMode: 'single', legsToWin: 2 });
+res = throwDarts(state, [S(20), S(20), S(20)]);   // P1 → 40
+res = throwDarts(res.state, [S(1), S(1), S(1)]);  // P2 → 97
+res = throwDarts(res.state, [D(20)]);             // P1 gewinnt Leg 1
+eq(res.result.type, 'LEG_WON', 'Leg 1 gewonnen');
+res = editTurn(res.state, 1, 1, [S(2), S(2), S(2)]);
+eq(res.result.type, 'EDIT_TURN', 'Edit in altem Leg');
+eq(res.state.legResults[0].turns[1].score, 6, 'Alte Leg-Aufnahme geändert');
+eq(res.state.legs[0], 1, 'Legstand unverändert');
+eq(res.state.currentLeg, 2, 'Aktuelles Leg unverändert');
+
+suite('editTurn — Konflikt bei geänderten Folgewürfen');
+state = createGame({ startScore: 301, checkoutMode: 'single', legsToWin: 2 });
+res = throwDarts(state, [T(20), T(20), T(20)]);
+res = throwDarts(res.state, [S(20), S(20), S(20)]);
+res = throwDarts(res.state, [T(20), S(11), D(25)]);  // P1 Checkout 121
+eq(res.result.type, 'LEG_WON', 'Checkout');
+const before = res.state;
+res = editTurn(before, 1, 0, [S(1), S(1), S(1)]);
+eq(res.result.error, 'EDIT_CONFLICT', 'Checkout würde wegfallen → Konflikt');
+assert(res.state === before, 'State bei Konflikt unverändert');
+
+suite('editTurn — Fehlerfälle');
+state = createGame({ startScore: 301, checkoutMode: 'single', legsToWin: 2 });
+res = throwTotal(state, 100);
+eq(editTurn(res.state, 1, 0, [S(1)]).result.error, 'NOT_EDITABLE', 'Summen-Aufnahme nicht editierbar');
+res = throwDarts(createGame({ startScore: 301, checkoutMode: 'single' }), [S(20)]);
+eq(editTurn(res.state, 1, 5, [S(1)]).result.error, 'TURN_NOT_FOUND', 'Index existiert nicht');
+eq(editTurn(res.state, 1, 0, [{ field: 21, multiplier: 'S' }]).result.error, 'INVALID_DART', 'Ungültiger Dart');
 
 // ═══════════════════════════════════════════
 // THROW TOTAL — MASTER MODE BUST
