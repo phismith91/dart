@@ -4,7 +4,7 @@
 
 import {
   createGame, throwDarts, throwTotal, bullOffThrow, setStarter,
-  undoTurn, undoLeg, getLog, exportJSON, generateMatchReport,
+  undoTurn, undoLeg, editTurn, getLog, exportJSON, generateMatchReport,
   getStats,
 } from '../src/logger.js';
 
@@ -156,6 +156,18 @@ const undoEntry = log[log.length - 1];
 eq(undoEntry.type, 'UNDO_TURN', 'Undo turn logged');
 eq(undoEntry.data.undoneScore, 100, 'Undone score: 100');
 eq(undoEntry.data.wasBust, false, 'Was not bust');
+
+suite('Edit Turn');
+state = createGame({ startScore: 301, checkoutMode: 'single' });
+res = throwDarts(state, [T(20), T(20), T(20)]);
+res = throwDarts(res.state, [S(20), S(20), S(20)]);
+res = editTurn(res.state, 1, 0, [T(20), T(20), S(1)]);
+log = getLog(res.state);
+const editEntry = log[log.length - 1];
+eq(editEntry.type, 'EDIT_TURN', 'Edit logged');
+eq(editEntry.data.from.join(' '), 'T20 T20 T20', 'Alte Darts im Log');
+eq(editEntry.data.to.join(' '), 'T20 T20 S1', 'Neue Darts im Log');
+assert(generateMatchReport(res.state, ['A', 'B']).includes('Aufnahme korrigiert'), 'Report nennt Korrektur');
 
 suite('Undo Leg');
 state = createGame({ startScore: 40, checkoutMode: 'double', legsToWin: 2 });

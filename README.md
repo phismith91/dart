@@ -1,10 +1,10 @@
 # 🎯 DartForge Engine
 
-**The universal dart engine. From pub to world championship.**
+**A dart scoring and tournament engine.**
 
 Pure, deterministic, framework-agnostic game engine for darts. Handles scoring, tournament management, and match documentation — with zero dependencies and zero side effects.
 
-[![CI](https://github.com/YOUR_USERNAME/dartforge-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_USERNAME/dartforge-engine/actions/workflows/ci.yml)
+[![CI](https://github.com/phismith91/dart/actions/workflows/ci.yml/badge.svg)](https://github.com/phismith91/dart/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 ---
@@ -22,6 +22,17 @@ DartForge is **three independent engines** that compose freely:
 | **Logger** | Event log, match reports, export | Everything |
 
 Each engine is a **pure state machine**: `(state, action) → newState`. No UI, no storage, no network. Build any frontend on top.
+
+## Tournament App
+
+`dart-turnier.jsx` is a German-language tournament app built on the engine: 2 to 12 teams, group stage with 8 teams, knockout bracket, scoring view and a TV view. It runs from `_preview/`:
+
+```bash
+cd _preview
+npm ci
+npm run dev    # local app
+npm run e2e    # browser tests (needs Playwright Chromium)
+```
 
 ## Quick Start
 
@@ -143,13 +154,14 @@ dartforge-engine/
 │       ├── single-elim.js     # Single elimination brackets
 │       └── round-robin.js     # Round robin groups + tables
 ├── tests/
-│   ├── engine.test.js         # 413 tests
-│   ├── logger.test.js         # 117 tests
-│   └── tournament.test.js     # 157 tests
+│   ├── engine.test.js         # 460 tests
+│   ├── logger.test.js         # 121 tests
+│   ├── tournament.test.js     # 157 tests
+│   └── groups.test.js         # 21 tests
 └── package.json
 ```
 
-**687 tests. 0 dependencies. ~3800 lines.**
+**759 tests. 0 dependencies. ~3800 lines.**
 
 ### Design Principles
 
@@ -229,7 +241,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. We welcome:
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
----
-
-Built with 🎯 by dart players, for dart players.
